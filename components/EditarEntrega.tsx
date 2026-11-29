@@ -32,8 +32,8 @@ async function maestros() {
 }
 
 /** Ventana para editar / anular / restaurar una entrega. El motivo es obligatorio y queda en la bitácora. */
-export default function EditarEntrega({ fila, modo, onCerrar, onListo }: {
-  fila: Fila; modo: Modo; onCerrar: () => void; onListo: () => void;
+export default function EditarEntrega({ fila, modo, onCerrar, onListo, titulo }: {
+  fila: Fila; modo: Modo; onCerrar: () => void; onListo: () => void; titulo?: string;
 }) {
   const [m, setM] = useState<any>(null);
   const [f, setF] = useState<any>({
@@ -72,9 +72,9 @@ export default function EditarEntrega({ fila, modo, onCerrar, onListo }: {
       Object.keys(f).forEach((k) => { if (String(f[k]) !== String(orig[k])) cambios[k] = k === 'cantidad' ? Number(f[k]) : f[k]; });
       if (!Object.keys(cambios).length) { setGuardando(false); setError('No cambiaste ningún dato.'); return; }
       if (cambios.cantidad !== undefined && !(cambios.cantidad > 0)) { setGuardando(false); setError('La cantidad debe ser mayor que 0.'); return; }
-      res = await supabase.rpc('editar_entrega', { p_id: fila.id, p_cambios: cambios, p_motivo: motivo.trim() });
+      res = await supabase.rpc('editar_registro_cosecha', { p_id: fila.id, p_cambios: cambios, p_motivo: motivo.trim() });
     } else if (modo === 'anular') {
-      res = await supabase.rpc('anular_entrega', { p_id: fila.id, p_motivo: motivo.trim() });
+      res = await supabase.rpc('eliminar_registro_cosecha', { p_id: fila.id, p_motivo: motivo.trim() });
     } else {
       res = await supabase.rpc('restaurar_entrega', { p_id: fila.id, p_motivo: motivo.trim() });
     }
@@ -90,7 +90,7 @@ export default function EditarEntrega({ fila, modo, onCerrar, onListo }: {
     <div className="modal-fondo" onClick={onCerrar}>
       <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={confirmar}>
         <div className="encabezado" style={{ marginBottom: '.6rem' }}>
-          <h2 style={{ margin: 0 }}>{TITULOS[modo]}</h2>
+          <h2 style={{ margin: 0 }}>{titulo ?? TITULOS[modo]}</h2>
           <button type="button" className="chico" onClick={onCerrar}>✕</button>
         </div>
 
@@ -182,7 +182,7 @@ export default function EditarEntrega({ fila, modo, onCerrar, onListo }: {
         {error && <div className="alerta error">{error}</div>}
         <div className="acciones">
           <button className={modo === 'anular' ? 'peligro' : 'primario'} disabled={guardando}>
-            {guardando ? 'Guardando…' : modo === 'editar' ? 'Guardar cambios' : modo === 'anular' ? 'Anular registro' : modo === 'validar' ? 'Validar' : 'Restaurar'}
+            {guardando ? 'Guardando…' : modo === 'editar' ? 'Guardar cambios' : modo === 'anular' ? (titulo ?? 'Anular registro') : modo === 'validar' ? 'Validar' : 'Restaurar'}
           </button>
           <button type="button" onClick={onCerrar}>Cancelar</button>
         </div>

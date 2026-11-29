@@ -7,6 +7,7 @@ const MENU: Item[] = [
   { href: '/admin/', t: 'Dashboard', i: '📊' },
   { href: '/admin/reportes/', t: 'Reportes y pagos', i: '💵' },
   { href: '/admin/informe-diario/', t: 'Informe cosecha diaria', i: '🧾' },
+  { href: '/admin/registros/', t: 'Registros de cosecha', i: '📋' },
   { href: '/admin/acopio/', t: 'Acopio y bins', i: '🧺' },
   { href: '/admin/trabajadores/', t: 'Trabajadores', i: '👷' },
   { href: '/admin/ingresos/', t: 'Ingreso de personal', i: '📝' },
