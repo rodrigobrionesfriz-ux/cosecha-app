@@ -30,5 +30,8 @@ export function useBaseGuias() {
   }, []);
   useEffect(() => { recargar(); }, [recargar]);
   const variedades = [...new Set([...VARIEDADES_BASE, ...guias.map((g) => (g.variedad || '').toUpperCase()).filter(Boolean)])].sort();
-  return { guias, destinos, choferes, movs, extras, variedades, cargando, error, recargar };
+  // RUT del receptor → destino, según las guías ya registradas (la más reciente manda)
+  const destinosPorRut: Record<string, string> = {};
+  for (const g of guias) if (g.receptor_rut && g.destino) destinosPorRut[g.receptor_rut.toUpperCase().replace(/[^0-9K]/g, '')] = g.destino;
+  return { guias, destinos, choferes, movs, extras, variedades, destinosPorRut, cargando, error, recargar };
 }

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import type { Guia } from '@/lib/guias/datos';
-import { Chofer, Destino, GuiaLeida, normalizarRut, rutValido } from '@/lib/guias/interpretar';
+import { Chofer, Destino, GuiaLeida, rutValido } from '@/lib/guias/interpretar';
+import type { LecturaArchivo } from '@/lib/guias/archivo';
+import { guardarGuia, guiaDesdeLectura } from '@/lib/guias/guardar';
 
 type Props = {
   guia: Partial<Guia> | null;        // null = nueva
@@ -12,6 +14,9 @@ type Props = {
   choferes: (Chofer & { id: string })[];
   variedades: string[];
   guias: Guia[];                      // para sugerir lote y detectar folios repetidos
+  lectura?: LecturaArchivo;
+  destinosPorRut?: Record<string, string>;          // datos ya leídos de un PDF o XML
+  pie?: React.ReactNode;              // p. ej. "Guía 2 de 5" al revisar varios archivos
   onCerrar: () => void;
   onGuardado: () => void;
 };
@@ -24,14 +29,23 @@ const VACIA: Partial<Guia> = {
 
 const ETIQ: Partial<Record<keyof GuiaLeida, string>> = { folio: 'N° guía', fecha: 'fecha', variedad: 'variedad', kilos: 'kilos', bins: 'bins', totes: 'totes', destino: 'destino', rut_chofer: 'RUT chofer', patente: 'patente' };
 
-export default function FormGuia({ guia, conFoto, destinos, choferes, variedades, guias, onCerrar, onGuardado }: Props) {
+export default function FormGuia({ guia, conFoto, destinos, choferes, variedades, guias, lectura, destinosPorRut, pie, onCerrar, onGuardado }: Props) {
   const { perfil } = useAuth();
-  const [g, setG] = useState<Partial<Guia>>({ ...VACIA, ...(guia || {}) });
+  const inicial = (): Partial<Guia> => {
+    const base = { ...VACIA, ...(guia || {}) };
+    if (!lectura) return base;
+    return { ...guiaDesdeLectura(lectura.campos, base, guias, destinos), receptor: lectura.receptor ?? base.receptor, origen_dato: lectura.metodo === 'xml' ? 'xml' : lectura.metodo === 'pdf' ? 'pdf' : 'foto' };
+  };
+  const [g, setG] = useState<Partial<Guia>>(inicial);
   const [foto, setFoto] = useState<string | null>(null);
   const [leyendo, setLeyendo] = useState<{ p: number; t: string } | null>(null);
-  const [dudosos, setDudosos] = useState<string[]>([]);
-  const [avisos, setAvisos] = useState<string[]>([]);
-  const [texto, setTexto] = useState('');
+  const [dudosos, setDudosos] = useState<string[]>((lectura?.dudosos as string[]) ?? []);
+  const [avisos, setAvisos] = useState<string[]>(() => {
+    const av = [...(lectura?.avisos ?? [])];
+    if (lectura?.campos.folio && guias.some((x) => x.folio === lectura.campos.folio)) av.unshift(`La guía N° ${lectura.campos.folio} ya está registrada.`);
+    return av;
+  });
+  const [texto, setTexto] = useState(lectura?.texto ?? '');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const inputFoto = useRef<HTMLInputElement>(null);
@@ -63,19 +77,9 @@ export default function FormGuia({ guia, conFoto, destinos, choferes, variedades
     setLeyendo({ p: 0, t: 'Preparando…' });
     try {
       const { leerGuia } = await import('@/lib/guias/ocr');
-      const r = await leerGuia(file, { destinos, choferes, variedades, rutEmisor: perfil?.empresa?.rut }, (p, t) => setLeyendo({ p, t }));
+      const r = await leerGuia(file, { destinos, choferes, variedades, rutEmisor: perfil?.empresa?.rut, destinosPorRut }, (p, t) => setLeyendo({ p, t }));
       const c = r.campos;
-      const dest = destinos.find((d) => d.nombre === c.destino);
-      setG((x) => ({
-        ...x,
-        folio: c.folio ?? x.folio, fecha: c.fecha ?? x.fecha, variedad: c.variedad ?? x.variedad, kilos: c.kilos ?? x.kilos,
-        bins: c.bins ?? x.bins, totes: c.totes ?? x.totes, esponjas_grandes: c.esponjas_grandes ?? x.esponjas_grandes, esponjas: c.esponjas ?? x.esponjas,
-        cuartel: c.cuartel ?? x.cuartel, fecha_cosecha: c.fecha_cosecha ?? x.fecha_cosecha, receptor_rut: c.receptor_rut ?? x.receptor_rut,
-        destino: c.destino ?? x.destino, rut_chofer: c.rut_chofer ?? x.rut_chofer, chofer: c.chofer ?? x.chofer,
-        transportista: c.transportista ?? x.transportista, patente: c.patente ?? x.patente,
-        lote: x.lote || (c.destino ? loteSugerido(c.destino) : ''), valor_flete: x.valor_flete ?? dest?.valor_flete ?? null,
-        origen_dato: 'foto',
-      }));
+      setG((x) => ({ ...guiaDesdeLectura(c, x, guias, destinos), origen_dato: 'foto' }));
       setDudosos(r.dudosos as string[]);
       const av = [...r.avisos];
       if (c.folio && guias.some((x) => x.folio === c.folio && x.id !== guia?.id)) av.unshift(`La guía N° ${c.folio} ya está registrada.`);
@@ -92,23 +96,8 @@ export default function FormGuia({ guia, conFoto, destinos, choferes, variedades
     if (guias.some((x) => x.folio === Number(g.folio) && x.id !== g.id)) { setError(`La guía N° ${g.folio} ya está registrada.`); return; }
     if (g.rut_chofer && !rutValido(g.rut_chofer)) { setError(`El RUT del chofer ${g.rut_chofer} no es válido.`); return; }
     setGuardando(true);
-    const t = (v: any) => (typeof v === 'string' ? v.trim() || null : v ?? null);
-    const datos: any = {
-      empresa_id: perfil!.empresa_id, fecha: g.fecha, folio: Number(g.folio), variedad: t(g.variedad)?.toUpperCase() ?? null,
-      guia_hidrocooler: t(g.guia_hidrocooler), lote: t(g.lote), bins: Number(g.bins) || 0, totes: Number(g.totes) || 0,
-      esponjas_grandes: Number(g.esponjas_grandes) || 0, esponjas: Number(g.esponjas) || 0, kilos: Number(g.kilos) || 0,
-      destino: t(g.destino), patente: t(g.patente)?.toUpperCase().replace(/[^A-Z0-9]/g, '') ?? null,
-      rut_chofer: g.rut_chofer ? normalizarRut(g.rut_chofer) : null, transportista: t(g.transportista)?.toUpperCase() ?? null, chofer: t(g.chofer)?.toUpperCase() ?? null,
-      cuartel: t(g.cuartel), fecha_cosecha: g.fecha_cosecha || null, receptor: t(g.receptor), receptor_rut: t(g.receptor_rut),
-      bins_exp: g.bins_exp ?? null, kg_prom_exp: g.kg_prom_exp ?? null, viajes: g.viajes ?? 1, valor_flete: g.valor_flete ?? null,
-      observacion: t(g.observacion), origen_dato: g.origen_dato || 'manual',
-    };
-    const r = nueva ? await supabase.from('gd_guias').insert(datos) : await supabase.from('gd_guias').update(datos).eq('id', g.id!);
-    if (r.error) { setGuardando(false); setError(/duplicate|unique/i.test(r.error.message) ? `La guía N° ${g.folio} ya está registrada.` : r.error.message); return; }
-    // Chofer nuevo: queda en la lista para la próxima vez
-    if (datos.rut_chofer && datos.chofer && !choferes.some((c) => c.rut.replace(/[^0-9K]/gi, '') === datos.rut_chofer.replace(/[^0-9K]/gi, ''))) {
-      await supabase.from('gd_choferes').insert({ empresa_id: perfil!.empresa_id, rut: datos.rut_chofer, chofer: datos.chofer, transportista: datos.transportista, patente: datos.patente });
-    }
+    const err = await guardarGuia(g, perfil!.empresa_id, choferes);
+    if (err) { setGuardando(false); setError(err); return; }
     setGuardando(false);
     onGuardado();
   }
@@ -128,7 +117,8 @@ export default function FormGuia({ guia, conFoto, destinos, choferes, variedades
     <div className="modal-fondo" onClick={onCerrar}>
       <form className="modal modal-ancho" onClick={(e) => e.stopPropagation()} onSubmit={guardar}>
         <div className="encabezado" style={{ marginBottom: '.6rem' }}>
-          <h2 style={{ margin: 0 }}>{nueva ? 'Nueva guía de despacho' : `Guía N° ${g.folio}`}</h2>
+          <h2 style={{ margin: 0 }}>{nueva ? 'Nueva guía de despacho' : `Guía N° ${g.folio}`}
+            {lectura && <span className="badge ok" style={{ marginLeft: '.5rem', verticalAlign: 'middle' }}>Leída desde {lectura.metodo === 'xml' ? 'XML' : lectura.metodo === 'pdf' ? 'PDF' : 'PDF escaneado'} · {lectura.nombre}</span>}</h2>
           <div className="acciones">
             <input ref={inputFoto} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) leerFoto(f); e.target.value = ''; }} />
@@ -210,7 +200,7 @@ export default function FormGuia({ guia, conFoto, destinos, choferes, variedades
         </div>
 
         <div className="acciones" style={{ justifyContent: 'space-between', marginTop: '.6rem' }}>
-          <div>{!nueva && <button type="button" className="peligro" onClick={eliminar}>Eliminar guía</button>}</div>
+          <div className="acciones">{!nueva && <button type="button" className="peligro" onClick={eliminar}>Eliminar guía</button>}{pie}</div>
           <div className="acciones">
             <button type="button" onClick={onCerrar}>Cancelar</button>
             <button className="primario" disabled={guardando || !!leyendo}>{guardando ? 'Guardando…' : 'Guardar guía'}</button>

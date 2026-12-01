@@ -2,7 +2,7 @@
 import { Chofer, Destino, GuiaLeida, interpretarGuia, Interpretacion } from './interpretar';
 
 /** Escala de grises, ~2.000 px de ancho y contraste estirado: con esto el OCR lee bien los números */
-async function preparar(file: File): Promise<HTMLCanvasElement> {
+async function preparar(file: Blob): Promise<HTMLCanvasElement> {
   const bmp = await createImageBitmap(file);
   const escala = Math.min(2.5, 2000 / bmp.width);
   const c = document.createElement('canvas');
@@ -35,8 +35,8 @@ async function preparar(file: File): Promise<HTMLCanvasElement> {
 const CLAVES: (keyof GuiaLeida)[] = ['folio', 'kilos', 'bins', 'totes', 'rut_chofer', 'patente'];
 
 export async function leerGuia(
-  file: File,
-  ctx: { destinos: Destino[]; choferes: Chofer[]; variedades: string[]; rutEmisor?: string },
+  file: Blob,
+  ctx: { destinos: Destino[]; choferes: Chofer[]; variedades: string[]; rutEmisor?: string; destinosPorRut?: Record<string, string> },
   progreso?: (p: number, txt: string) => void,
 ): Promise<Interpretacion & { texto: string }> {
   progreso?.(5, 'Preparando la imagen…');

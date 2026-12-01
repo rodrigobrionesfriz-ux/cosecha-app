@@ -58,7 +58,7 @@ function primero(texto: string, re: RegExp): RegExpMatchArray | null {
  * @param textos uno o más textos OCR de la misma foto (distintos modos de lectura); se combinan
  * @param ctx datos conocidos para validar y completar: destinos, choferes, variedades, RUT de la empresa emisora
  */
-export function interpretarGuia(textos: string[], ctx: { destinos: Destino[]; choferes: Chofer[]; variedades: string[]; rutEmisor?: string }): Interpretacion {
+export function interpretarGuia(textos: string[], ctx: { destinos: Destino[]; choferes: Chofer[]; variedades: string[]; rutEmisor?: string; destinosPorRut?: Record<string, string> }): Interpretacion {
   const T = textos.join('\n').replace(/[“”"]/g, '').replace(/\r/g, '');
   const U = T.toUpperCase();
   const avisos: string[] = [];
@@ -88,15 +88,16 @@ export function interpretarGuia(textos: string[], ctx: { destinos: Destino[]; ch
   const esp = [...U.matchAll(/\b(\d{1,5})\s*ESPONJAS?\b(?!\s+GRANDES?)/g)]; if (esp.length) c.esponjas = Number(esp[0][1]);
   const cua = primero(U, /CUARTEL\s*[:.]?\s*([A-Z0-9][A-Z0-9 \-]{0,12}?)\s*(?:\n|$|CODIGO|CSG)/); if (cua) c.cuartel = cua[1].trim();
 
-  // Variedad: "KILOS CEREZA REGINA" o cualquier variedad conocida mencionada
+  // Variedad: "KILOS CEREZA REGINA" (la palabra que sigue a la especie). Se prefiere una variedad conocida.
   const conocidas = ctx.variedades.map((v) => [soloLetras(v), v] as const).filter(([k]) => k.length >= 3);
-  const lineaProd = primero(U, /KILOS\s+[A-ZÁÉÍÓÚÑ]+\s+([A-ZÁÉÍÓÚÑ ]{3,30})/);
-  if (lineaProd) {
-    const k = soloLetras(lineaProd[1]);
-    c.variedad = conocidas.find(([kv]) => k.startsWith(kv))?.[1] ?? lineaProd[1].trim().split(/\s+/)[0];
-  } else {
-    const L = soloLetras(U);
-    c.variedad = conocidas.find(([kv]) => L.includes(kv))?.[1] ?? null;
+  const genericas = new Set(['KILOS', 'KILO', 'CEREZA', 'CEREZAS', 'FRUTA', 'KGS', 'KLS']);
+  const candidatas = [...U.matchAll(/KILOS?[^\S\n]+[A-ZÁÉÍÓÚÑ]+[^\S\n]+([A-ZÁÉÍÓÚÑ]{3,})/g)].map((m) => m[1]).filter((w) => !genericas.has(soloLetras(w)));
+  const conocida = candidatas.map((w) => conocidas.find(([kv]) => soloLetras(w).startsWith(kv))?.[1]).find(Boolean);
+  if (conocida) c.variedad = conocida;
+  else if (candidatas.length) c.variedad = candidatas[0];
+  else {
+    const L0 = soloLetras(U);
+    c.variedad = conocidas.find(([kv]) => L0.includes(kv))?.[1] ?? null;
   }
   if (c.variedad) c.variedad = c.variedad.toUpperCase();
 
@@ -130,9 +131,10 @@ export function interpretarGuia(textos: string[], ctx: { destinos: Destino[]; ch
     avisos.push('Chofer nuevo: se guardará en la lista de choferes al grabar la guía.');
   }
 
-  // Destino: por alias (razón social del receptor) comparando solo letras, así "C & L" y "C 8 L" coinciden
+  // Destino: primero por el RUT del receptor (aprendido de guías anteriores), luego por alias comparando solo letras
   const L = soloLetras(U);
-  for (const d of ctx.destinos) {
+  if (c.receptor_rut && ctx.destinosPorRut?.[limpiarRut(c.receptor_rut)]) c.destino = ctx.destinosPorRut[limpiarRut(c.receptor_rut)];
+  else for (const d of ctx.destinos) {
     const claves = [d.nombre, ...(d.alias || [])].map(soloLetras).filter((k) => k.length >= 4);
     if (claves.some((k) => L.includes(k))) { c.destino = d.nombre; break; }
   }

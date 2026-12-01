@@ -1,10 +1,12 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { exportarExcel, Guia, kilosExp } from '@/lib/guias/datos';
 import { useBaseGuias } from '@/lib/guias/useBase';
 import { fechaCL, num } from '@/lib/util';
 import FormGuia from '@/components/guias/FormGuia';
+import LoteArchivos from '@/components/guias/LoteArchivos';
+import type { LecturaArchivo } from '@/lib/guias/archivo';
 
 const inicioMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - 1, 1).toLocaleDateString('sv-SE'); };
 
@@ -15,7 +17,22 @@ export default function Guias() {
   const [hasta, setHasta] = useState(new Date().toLocaleDateString('sv-SE'));
   const [destino, setDestino] = useState('');
   const [buscar, setBuscar] = useState('');
-  const [form, setForm] = useState<{ guia: Partial<Guia> | null; foto: boolean } | null>(null);
+  const [form, setForm] = useState<{ guia: Partial<Guia> | null; foto: boolean; lectura?: LecturaArchivo } | null>(null);
+  const [lote, setLote] = useState<(LecturaArchivo | { error: string; nombre: string })[] | null>(null);
+  const [leyendo, setLeyendo] = useState<{ p: number; t: string } | null>(null);
+  const inputArch = useRef<HTMLInputElement>(null);
+
+  async function subirArchivos(files: File[]) {
+    if (!files.length) return;
+    setLeyendo({ p: 0, t: 'Leyendo archivos…' });
+    try {
+      const { leerArchivosGuia } = await import('@/lib/guias/archivo');
+      const r = await leerArchivosGuia(files, { destinos: b.destinos, choferes: b.choferes, variedades: b.variedades, rutEmisor: perfil?.empresa?.rut, destinosPorRut: b.destinosPorRut }, (p, t) => setLeyendo({ p, t }));
+      // Una sola guía leída: directo al formulario
+      if (r.length === 1 && !('error' in r[0])) setForm({ guia: null, foto: false, lectura: r[0] });
+      else setLote(r);
+    } finally { setLeyendo(null); }
+  }
 
   // Si hay guías fuera del rango por defecto (p. ej. recién importadas), el filtro parte desde la primera
   const primera = b.guias[0]?.fecha;
@@ -38,12 +55,16 @@ export default function Guias() {
         <h1>Guías de despacho</h1>
         <div className="acciones">
           <button className="primario" onClick={() => setForm({ guia: null, foto: true })}>📷 Nueva guía con foto</button>
+          <button onClick={() => inputArch.current?.click()} disabled={!!leyendo}>📄 Subir PDF o XML</button>
+          <input ref={inputArch} type="file" accept=".pdf,.xml,application/pdf,text/xml,application/xml" multiple style={{ display: 'none' }}
+            onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; subirArchivos(f); }} />
           <button onClick={() => setForm({ guia: null, foto: false })}>+ Ingreso manual</button>
           <button onClick={() => exportarExcel(`control_guias_${desdeEf}_${hasta}.xlsx`, filas, b.movs.filter((m) => m.fecha >= desdeEf && m.fecha <= hasta), b.extras.filter((f) => f.fecha >= desdeEf && f.fecha <= hasta), origenPropio)} disabled={!filas.length}>⬇ Excel</button>
         </div>
       </div>
 
       {b.error && <div className="alerta error">{b.error}</div>}
+      {leyendo && <div className="tarjeta"><div className="muted">{leyendo.t}</div><progress max={100} value={leyendo.p} style={{ width: '100%' }} /></div>}
       {!b.cargando && !b.destinos.length && (
         <div className="alerta info">Para empezar, registra tus destinos y choferes en <a href="/guias/config/">Choferes y destinos</a>, o carga tu planilla actual en <a href="/guias/importar/">Importar Excel</a>.</div>
       )}
@@ -81,7 +102,7 @@ export default function Guias() {
               {filas.map((g) => (
                 <tr key={g.id}>
                   <td>{fechaCL(g.fecha)}</td>
-                  <td className="n"><b>{g.folio}</b>{g.origen_dato === 'foto' && <span title="Ingresada desde foto"> 📷</span>}</td>
+                  <td className="n"><b>{g.folio}</b>{g.origen_dato === 'foto' && <span title="Ingresada desde foto"> 📷</span>}{(g.origen_dato === 'pdf' || g.origen_dato === 'xml') && <span title={`Ingresada desde ${g.origen_dato.toUpperCase()}`}> 📄</span>}</td>
                   <td>{g.variedad}</td><td>{g.destino}</td><td>{g.lote}</td>
                   <td className="n">{num(g.bins)}</td><td className="n">{num(g.totes)}</td><td className="n">{num(g.kilos)}</td>
                   <td>{g.chofer}</td><td>{g.patente}</td>
@@ -96,8 +117,12 @@ export default function Guias() {
       </section>
 
       {form && (
-        <FormGuia guia={form.guia} conFoto={form.foto} destinos={b.destinos} choferes={b.choferes} variedades={b.variedades} guias={b.guias}
+        <FormGuia guia={form.guia} conFoto={form.foto} lectura={form.lectura} destinosPorRut={b.destinosPorRut} destinos={b.destinos} choferes={b.choferes} variedades={b.variedades} guias={b.guias}
           onCerrar={() => setForm(null)} onGuardado={() => { setForm(null); b.recargar(); }} />
+      )}
+      {lote && (
+        <LoteArchivos items={lote} destinos={b.destinos} choferes={b.choferes} variedades={b.variedades} guias={b.guias}
+          onCerrar={() => setLote(null)} onCambio={() => b.recargar()} />
       )}
     </div>
   );
