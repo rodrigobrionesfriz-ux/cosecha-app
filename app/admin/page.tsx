@@ -24,6 +24,19 @@ function restarDias(iso: string, n: number) {
 }
 const etDia = (f: string) => f.slice(8, 10) + '/' + f.slice(5, 7);
 
+/** Temporadas agrícolas (julio a junio) desde el primer año con cosecha hasta la actual */
+function listaTemporadas(primera: string, hoy: string): string[] {
+  const a0 = Number(inicioTemporada(primera).slice(0, 4)), a1 = Number(inicioTemporada(hoy).slice(0, 4));
+  const l: string[] = [];
+  for (let a = a1; a >= a0; a--) l.push(`${a}-${a + 1}`);
+  return l;
+}
+function rangoTemporada(t: string, hoy: string): [string, string] {
+  const a = Number(t.slice(0, 4));
+  const fin = `${a + 1}-06-30`;
+  return [`${a}-07-01`, fin < hoy ? fin : hoy];
+}
+
 type Acum = { clave: string; etiqueta: string; envases: number; kilos: number; trab: Set<string>; monto: number };
 function acumular(filas: Fila[], clave: (f: Fila) => string, etiqueta: (f: Fila) => string) {
   const m = new Map<string, Acum>();
@@ -53,6 +66,17 @@ export default function Dashboard() {
   const [filas, setFilas] = useState<Fila[]>([]);
   const [bins, setBins] = useState<any[]>([]);
   const [porConciliar, setPorConciliar] = useState(0);
+  const [primeraFecha, setPrimeraFecha] = useState(hoy);
+  useEffect(() => {
+    supabase.from('entregas').select('fecha').order('fecha').limit(1).then(({ data }) => { if (data?.[0]?.fecha) setPrimeraFecha(data[0].fecha); });
+  }, []);
+  const temporadas = listaTemporadas(primeraFecha, hoy);
+  const temporadaSel = temporadas.find((t) => { const [d, h] = rangoTemporada(t, hoy); return d === desde && h === fecha; }) ?? '';
+  function elegirTemporada(t: string) {
+    if (!t) return;
+    const [d, h] = rangoTemporada(t, hoy);
+    setDesde(d); setFecha(h);
+  }
   useEffect(() => {
     supabase.from('conciliaciones_bin').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente').then(({ count }) => setPorConciliar(count || 0));
   }, [filas]);
@@ -224,11 +248,20 @@ export default function Dashboard() {
 
       <div className="tabs no-print">
         {(['Diario', 'Temporada'] as Vista[]).map((v) => (
-          <button key={v} className={vista === v ? 'activo' : ''} onClick={() => setVista(v)}>{v}</button>
+          <button key={v} className={vista === v ? 'activo' : ''} onClick={() => { setVista(v); if (v === 'Temporada' && desde > fecha) elegirTemporada(temporadas[0]); }}>{v}</button>
         ))}
       </div>
 
       <div className="fila filtros">
+        {!diario && (
+          <div className="campo">
+            <label>Temporada</label>
+            <select value={temporadaSel} onChange={(e) => elegirTemporada(e.target.value)}>
+              {!temporadaSel && <option value="">Rango personalizado</option>}
+              {temporadas.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+        )}
         {!diario && <div className="campo"><label>Inicio temporada</label><input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></div>}
         <div className="campo"><label>{diario ? 'Fecha' : 'Hasta'}</label><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></div>
         <div className="campo">
@@ -267,6 +300,7 @@ export default function Dashboard() {
         </div>
       )}
 
+      {!diario && desde > fecha && <div className="alerta aviso">La fecha de inicio es posterior a la fecha Hasta: elige una temporada o corrige las fechas.</div>}
       {error && <div className="alerta error">{error}</div>}
       {porConciliar > 0 && (
         <div className="alerta aviso">{porConciliar} bin(s) con diferencias entre campo y acopio. Revísalos en <a href="/admin/acopio/">Acopio y bins → Conciliación</a>.</div>
