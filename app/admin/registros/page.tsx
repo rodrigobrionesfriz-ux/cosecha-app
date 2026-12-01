@@ -8,7 +8,7 @@ import EditarEntrega from '@/components/EditarEntrega';
 
 type Registro = Fila & {
   equipo: string | null; bin_id: string | null; bin_codigo: string | null; bin_estado: string | null;
-  etapa: 'cosechado' | 'acopio' | 'despachado';
+  etapa: 'cosechado' | 'acopio' | 'despachado'; lote: string | null;
 };
 
 const ETAPAS: Record<string, [string, string]> = {
@@ -22,7 +22,7 @@ const BLOQUEO: Record<string, string> = {
   despachado: 'Su bin ya fue despachado. Primero quítalo del camión y deshaz su recepción en acopio.',
 };
 
-const COLS = 'id,fecha,leido_en,estado,huerto,cuartel,variedad,envase,calidad,contratista,cuadrilla,jefe,trabajador,rut,codigo_credencial,codigo_caja,cantidad,kilos_estimados,editada,motivo_anulacion,anulada_en,anulada_por_nombre,huerto_id,cuartel_id,envase_id,calidad_id,turno_id,contratista_id,trabajador_id,equipo,bin_id,bin_codigo,bin_estado,etapa';
+const COLS = 'id,fecha,leido_en,estado,huerto,cuartel,variedad,envase,calidad,contratista,cuadrilla,jefe,trabajador,rut,codigo_credencial,codigo_caja,cantidad,kilos_estimados,editada,motivo_anulacion,anulada_en,anulada_por_nombre,huerto_id,cuartel_id,envase_id,calidad_id,turno_id,contratista_id,trabajador_id,equipo,bin_id,bin_codigo,bin_estado,etapa,lote';
 
 export default function Registros() {
   const { perfil } = useAuth();
@@ -56,7 +56,7 @@ export default function Registros() {
         if (buscando) {
           // Búsqueda por bin o lote en todas las fechas
           const t = termino.replace(/[%,()]/g, '');
-          r = r.or(`bin_codigo.ilike.%${t}%,codigo_caja.ilike.%${t}%`);
+          r = r.or(`bin_codigo.ilike.%${t}%,codigo_caja.ilike.%${t}%,lote.ilike.%${t}%`);
         } else {
           r = r.gte('fecha', desde).lte('fecha', hasta);
         }
@@ -92,7 +92,7 @@ export default function Registros() {
       Fecha: fechaCL(f.fecha), Hora: horaCorta(f.leido_en), Equipo: f.equipo ?? '', 'Jefe de cuadrilla': f.jefe ?? '',
       Huerto: f.huerto, Cuartel: f.cuartel, Variedad: f.variedad ?? '', Contratista: f.contratista ?? 'Directo',
       Trabajador: f.trabajador, RUT: f.rut, Envase: f.envase, Cantidad: Number(f.cantidad), Kilos: Number(f.kilos_estimados),
-      Bin: f.bin_codigo ?? '', Lote: f.codigo_caja ?? '', Etapa: ETAPAS[f.etapa]?.[0] ?? f.etapa,
+      Bin: f.bin_codigo ?? '', Lote: f.lote ?? f.codigo_caja ?? '', Etapa: ETAPAS[f.etapa]?.[0] ?? f.etapa,
       Estado: f.estado === 'X' ? 'Eliminado' : f.editada ? 'Editado' : 'Original',
     })));
   }
@@ -193,7 +193,7 @@ export default function Registros() {
                       <td className="n">{num(f.kilos_estimados, 1)}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span className="mono">{f.bin_codigo || '—'}</span>
-                        {f.codigo_caja && <><br /><span className="muted mono">Lote {f.codigo_caja}</span></>}
+                        {(f.lote || f.codigo_caja) && <><br /><span className="muted mono">Lote {f.lote || f.codigo_caja}</span></>}
                         <br />
                         {eliminado ? <span className="badge err">Eliminado</span> : <span className={`badge ${cls}`}>{et}</span>}
                         {f.editada && !eliminado && <span className="badge" style={{ marginLeft: '.25rem' }}>Editado</span>}
