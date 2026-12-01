@@ -7,7 +7,7 @@ import { errorAmigable, useTabla } from '@/lib/datos';
 export type Campo = {
   k: string;
   t: string;
-  tipo?: 'text' | 'number' | 'bool' | 'select' | 'lista'; // lista = texto separado por comas ↔ arreglo
+  tipo?: 'text' | 'number' | 'bool' | 'select' | 'lista' | 'date'; // lista = texto separado por comas ↔ arreglo
   opciones?: { v: string; t: string }[];
   req?: boolean;
   ancho?: number;
@@ -23,16 +23,17 @@ type Props = {
   ayuda?: string;
   onGuardado?: () => void;
   calculadas?: { t: string; fn: (fila: any) => string }[]; // columnas de solo lectura derivadas de la fila
+  puedeEditar?: boolean; // por defecto solo el administrador
 };
 
 /** Mantenedor genérico: lista + formulario de alta/edición */
-export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, onGuardado, calculadas = [] }: Props) {
+export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, onGuardado, calculadas = [], puedeEditar }: Props) {
   const { perfil } = useAuth();
   const { filas, cargando, error, recargar, setFilas } = useTabla<any>(tabla, '*', orden);
   const [edit, setEdit] = useState<any | null>(null);
   const [msg, setMsg] = useState('');
   const [filtro, setFiltro] = useState('');
-  const esAdmin = perfil?.rol === 'admin';
+  const esAdmin = puedeEditar ?? perfil?.rol === 'admin';
 
   const nuevo = () => {
     const o: any = {};
@@ -48,7 +49,7 @@ export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, o
     for (const c of campos) {
       let v = edit[c.k];
       if (c.tipo === 'number') v = v === '' || v === null || v === undefined ? null : Number(v);
-      if (c.tipo === 'select' && v === '') v = null;
+      if ((c.tipo === 'select' || c.tipo === 'date') && v === '') v = null;
       if (c.tipo === 'lista') v = (Array.isArray(v) ? v : String(v ?? '').split(',')).map((x: string) => x.trim()).filter(Boolean);
       if (c.tipo === 'text' || !c.tipo) v = typeof v === 'string' ? v.trim() || null : v;
       datos[c.k] = v;
@@ -70,7 +71,7 @@ export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, o
   }
 
   async function borrar(f: any) {
-    if (!confirm(`¿Eliminar "${f.nombre ?? f.patente ?? f.id}"?`)) return;
+    if (!confirm(`¿Eliminar "${f.nombre ?? f.patente ?? f.chofer ?? f.material ?? f.descripcion ?? 'este registro'}"?`)) return;
     const { error } = await supabase.from(tabla).delete().eq('id', f.id);
     if (error) alert(errorAmigable(error.message));
     recargar();
@@ -80,6 +81,8 @@ export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, o
     if (c.tipo === 'bool') return v ? '✔' : '—';
     if (c.tipo === 'select') return c.opciones?.find((o) => o.v === v)?.t ?? '—';
     if (c.tipo === 'lista') return Array.isArray(v) && v.length ? v.join(', ') : '—';
+    if (c.tipo === 'date') return v ? String(v).split('-').reverse().join('-') : '—';
+    if (c.tipo === 'number' && v !== null && v !== undefined && v !== '') return Number(v).toLocaleString('es-CL');
     return v ?? '—';
   };
 
@@ -120,7 +123,7 @@ export default function Crud({ tabla, titulo, campos, orden = 'nombre', ayuda, o
                         {c.opciones?.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}
                       </select>
                     ) : (
-                      <input type={c.tipo === 'number' ? 'number' : 'text'} step="any" required={c.req}
+                      <input type={c.tipo === 'number' ? 'number' : c.tipo === 'date' ? 'date' : 'text'} step="any" required={c.req}
                         value={Array.isArray(edit[c.k]) ? edit[c.k].join(', ') : edit[c.k] ?? ''} onChange={(e) => setEdit({ ...edit, [c.k]: e.target.value })} />
                     )}
                   </>

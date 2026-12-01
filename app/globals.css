@@ -459,3 +459,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 .confirma-variedad b { font-size: 1.5rem; color: var(--verde-osc); }
 .confirma-variedad.sin-campo { background: var(--ambar-claro); border-color: #e0a100; }
 .confirma-variedad.sin-campo b { color: var(--ambar); }
+
+/* QSecha Guías: campos que conviene revisar contra la foto */
+input.dudoso, select.dudoso { background: var(--ambar-claro); border-color: var(--ambar); }
+tr.fila-total td { background: var(--paja-2); }
