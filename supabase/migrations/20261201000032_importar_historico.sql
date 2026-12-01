@@ -74,10 +74,10 @@ begin
        and (x.cuadrilla_id is null or exists (select 1 from public.cuadrillas q where q.id = x.cuadrilla_id and q.empresa_id = v_emp))
        and (x.contratista_id is null or exists (select 1 from public.contratistas q where q.id = x.contratista_id and q.empresa_id = v_emp))
   ), ins as (
-    insert into public.entregas (empresa_id, huerto_id, cuartel_id, variedad_id, envase_id, calidad_id, cuadrilla_id, contratista_id,
+    insert into public.entregas (id, empresa_id, huerto_id, cuartel_id, variedad_id, envase_id, calidad_id, cuadrilla_id, contratista_id,
       trabajador_id, codigo_credencial, cantidad, kilos_estimados, leido_en, fecha, lat, lng, dispositivo, jefe_user_id, estado,
       importacion_id, ref_import, lote)
-    select v_emp, huerto_id, cuartel_id, variedad_id, envase_id, calidad_id, cuadrilla_id, contratista_id,
+    select gen_random_uuid(), v_emp, huerto_id, cuartel_id, variedad_id, envase_id, calidad_id, cuadrilla_id, contratista_id,
       trabajador_id, 'IMPORTADO', coalesce(nullif(cantidad, 0), 1), coalesce(kilos, 0),
       (fecha + coalesce(nullif(hora, ''), '00:00')::time) at time zone 'America/Santiago', fecha, lat, lng,
       'Importado HubCrop', auth.uid(), 'A', p_importacion, ref, nullif(lote, '')
