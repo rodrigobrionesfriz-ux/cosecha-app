@@ -463,3 +463,5 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 /* QSecha Guías: campos que conviene revisar contra la foto */
 input.dudoso, select.dudoso { background: var(--ambar-claro); border-color: var(--ambar); }
 tr.fila-total td { background: var(--paja-2); }
+.lineas { width: 100%; }
+.punto-ley { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin: 0 .25rem 0 .1rem; vertical-align: middle; }

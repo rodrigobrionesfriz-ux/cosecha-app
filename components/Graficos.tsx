@@ -135,3 +135,63 @@ export function TablaPuntos({ datos, cab, unidad }: { datos: Punto[]; cab: strin
     </table>
   );
 }
+
+/** Líneas con varias series sobre categorías comunes (p. ej. cuarteles en el eje X, una línea por variedad).
+ *  Un valor null deja la serie sin punto en esa categoría (la combinación no existe). */
+export function Lineas({ categorias, series, unidad = '', alto = 200, decimales = 0 }: {
+  categorias: { clave: string; etiqueta: string }[];
+  series: { nombre: string; color: string; valores: (number | null)[] }[];
+  unidad?: string; alto?: number; decimales?: number;
+}) {
+  const [activo, setActivo] = useState<number | null>(null);
+  const todos = series.flatMap((s) => s.valores).filter((v): v is number => v != null);
+  if (!categorias.length || !todos.length) return <SinDatos />;
+  // máximo "redondo" para que las líneas guía caigan en números legibles
+  const bruto = Math.max(...todos, 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(bruto)));
+  const max = Math.ceil(bruto / mag / (bruto / mag > 5 ? 2 : 1)) * mag * (bruto / mag > 5 ? 2 : 1);
+  const W = 600, H = alto, pl = 46, pr = 12, pt = 10, pb = 26;
+  const n = categorias.length;
+  const x = (i: number) => pl + (n === 1 ? (W - pl - pr) / 2 : (i * (W - pl - pr)) / (n - 1));
+  const y = (v: number) => pt + (1 - v / max) * (H - pt - pb);
+  const guias = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const corto = (v: number) => (v >= 1000 ? `${num(v / 1000, v % 1000 ? 1 : 0)} mil` : num(v));
+  const a = activo != null ? categorias[activo] : null;
+  return (
+    <div className="lineas" onMouseLeave={() => setActivo(null)}>
+      <div className="col-tip" style={{ visibility: a ? 'visible' : 'hidden' }}>
+        {a ? <><b>{a.etiqueta}</b>{series.map((s) => s.valores[activo!] != null && (
+          <span key={s.nombre} className="muted"> · <i className="punto-ley" style={{ background: s.color }} />{s.nombre} {num(s.valores[activo!]!, decimales)} {unidad}</span>
+        ))}</> : '·'}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Gráfico de líneas: ${series.map((s) => s.nombre).join(', ')}`} style={{ display: 'block', overflow: 'visible' }}>
+        {guias.map((g) => (
+          <g key={g}>
+            <line x1={pl} x2={W - pr} y1={y(g)} y2={y(g)} stroke="var(--borde)" strokeWidth={1} />
+            <text x={pl - 6} y={y(g) + 4} textAnchor="end" fontSize={11} fill="var(--gris)">{corto(g)}</text>
+          </g>
+        ))}
+        {activo != null && <line x1={x(activo)} x2={x(activo)} y1={pt} y2={H - pb} stroke="var(--gris)" strokeDasharray="3 3" />}
+        {series.map((s) => {
+          // tramos continuos entre valores no nulos
+          const tramos: string[] = []; let t: string[] = [];
+          s.valores.forEach((v, i) => { if (v == null) { if (t.length) tramos.push(t.join(' ')); t = []; } else t.push(`${x(i)},${y(v)}`); });
+          if (t.length) tramos.push(t.join(' '));
+          return (
+            <g key={s.nombre}>
+              {tramos.map((p, i) => <polyline key={i} points={p} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" />)}
+              {s.valores.map((v, i) => v != null && <circle key={i} cx={x(i)} cy={y(v)} r={activo === i ? 5.5 : 4} fill={s.color} stroke="var(--blanco)" strokeWidth={2} />)}
+            </g>
+          );
+        })}
+        {categorias.map((c, i) => <text key={c.clave} x={x(i)} y={H - 6} textAnchor="middle" fontSize={11} fill="var(--gris)">{c.etiqueta}</text>)}
+        {/* zonas para el puntero: una franja por categoría */}
+        {categorias.map((c, i) => {
+          const w = n === 1 ? W - pl - pr : (W - pl - pr) / (n - 1);
+          return <rect key={c.clave} x={x(i) - w / 2} y={pt} width={w} height={H - pt - pb} fill="transparent" onMouseEnter={() => setActivo(i)} onClick={() => setActivo(i)} />;
+        })}
+      </svg>
+      <Leyenda items={series.map((s) => ({ nombre: s.nombre, color: s.color }))} />
+    </div>
+  );
+}
