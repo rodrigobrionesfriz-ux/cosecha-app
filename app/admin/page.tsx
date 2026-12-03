@@ -239,7 +239,6 @@ export default function Dashboard() {
   const rangoTxt = vista === 'Diario' ? 'Últimos 7 días hasta la fecha' : 'Temporada';
 
   // ---------- Indicadores por hectárea ----------
-  // Superficie: en temporada, todos los cuarteles del filtro (superficie plantada); en diario, solo los cosechados ese día
   const nomVar: Record<string, string> = Object.fromEntries(variedades.filas.map((v) => [v.id, v.nombre]));
   const espVar: Record<string, string> = Object.fromEntries(variedades.filas.map((v) => [v.id, v.especie_id]));
   const cuartelesF = cuarteles.filas.filter((c) => Number(c.superficie_ha) > 0 && (!huertoId || c.huerto_id === huertoId)
@@ -250,7 +249,11 @@ export default function Dashboard() {
     a.kilos += Number(f.kilos_estimados); a.envases += Number(f.cantidad); a.jornadas.add(f.trabajador_id + f.fecha); a.pago += Number(f.monto_total ?? f.monto ?? 0);
     kgCuartel.set(f.cuartel_id, a);
   }
-  const cuartelesHa = diario ? cuartelesF.filter((c) => kgCuartel.has(c.id)) : cuartelesF;
+  // Superficie = la de las variedades con cosecha en el período (kilos de la variedad ÷ ha de la variedad),
+  // así una variedad aún sin cosechar no diluye el kg/ha
+  const varsConCosecha = new Set(cuartelesF.filter((c) => (kgCuartel.get(c.id)?.kilos ?? 0) > 0).map((c) => c.variedad_id));
+  const cuartelesHa = cuartelesF.filter((c) => varsConCosecha.has(c.variedad_id));
+  const nombresVarHa = [...varsConCosecha].map((id) => nomVar[id] || 'Sin variedad').sort();
   const haTotal = cuartelesHa.reduce((t, c) => t + Number(c.superficie_ha), 0);
   const porHa = (v: number) => (haTotal ? v / haTotal : 0);
   // Nombre base del cuartel sin la variedad ("Cuartel 1 Regina" → "Cuartel 1"), para comparar variedades en el mismo eje
@@ -367,8 +370,8 @@ export default function Dashboard() {
         </div>
         <div className="kpi kpi-total"><div className="v">${num(r.pago)}</div><div className="l">Total a pagar</div></div>
       </div>
-      <div className="kpis kpis-ha" title={diario ? 'Sobre la superficie de los cuarteles cosechados en el día' : 'Sobre la superficie de todos los cuarteles del filtro'}>
-        <div className="kpi acento-4"><div className="v">{haTotal ? num(porHa(kilosHaBase)) : '—'}</div><div className="l">Kg por hectárea <span className="muted">({num(haTotal, 2)} ha{diario ? ' cosechadas' : ''})</span></div></div>
+      <div className="kpis kpis-ha" title="Kilos de cada variedad cosechada ÷ hectáreas de esa variedad (las variedades sin cosecha en el período no se consideran)">
+        <div className="kpi acento-4"><div className="v">{haTotal ? num(porHa(kilosHaBase)) : '—'}</div><div className="l">Kg por hectárea <span className="muted">({num(haTotal, 2)} ha{nombresVarHa.length ? ` de ${nombresVarHa.length > 3 ? nombresVarHa.length + ' variedades' : nombresVarHa.join(', ')}` : ''})</span></div></div>
         <div className="kpi acento-2"><div className="v">{haTotal ? num(porHa(envHaBase)) : '—'}</div><div className="l">Envases por hectárea</div></div>
         <div className="kpi acento-5"><div className="v">{haTotal ? num(porHa(jorHaBase), 1) : '—'}</div><div className="l">Jornadas por hectárea</div></div>
         <div className="kpi acento-7"><div className="v">{haTotal ? `$${num(porHa(pagoHaBase))}` : '—'}</div><div className="l">Costo de cosecha por hectárea</div></div>
