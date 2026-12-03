@@ -4,7 +4,7 @@ import GenerarProformas from '@/components/GenerarProformas';
 import VerProformas from '@/components/VerProformas';
 import { useAuth } from '@/lib/auth';
 import { cargarTabla, useTabla } from '@/lib/datos';
-import { armarInforme, calcularAjustes, excelInforme, pdfInforme, textoPacking, TITULO } from '@/lib/informeDiario';
+import { armarInforme, calcularAjustes, detalleOrdenado, excelInforme, OrdenDetalle, pdfInforme, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
 import { cargarEntregas, Fila } from '@/lib/reportes';
 import { supabase } from '@/lib/supabase';
 import { fechaCL, formatearRut, hoyISO, num } from '@/lib/util';
@@ -20,6 +20,8 @@ export default function InformeDiario() {
   const [fecha, setFecha] = useState(hoyISO());
   const [huertoId, setHuertoId] = useState('');
   const [contratista, setContratista] = useState('');
+  const [orden, setOrden] = useState<OrdenDetalle>(() => { try { return (localStorage.getItem('informe.orden') as OrdenDetalle) || 'hora'; } catch { return 'hora'; } });
+  useEffect(() => { try { localStorage.setItem('informe.orden', orden); } catch { /* sin almacenamiento */ } }, [orden]);
   const [filas, setFilas] = useState<Fila[]>([]);
   const [packing, setPacking] = useState<Record<string, number | null>>({}); // guardado
   const [edicion, setEdicion] = useState<Record<string, string>>({});       // lo que se escribe
@@ -98,8 +100,8 @@ export default function InformeDiario() {
         <div className="acciones">
           <button onClick={() => setProformas(true)} disabled={!esAdmin} title={esAdmin ? '' : 'Solo administradores'}>🧾 Generar proformas</button>
           <button onClick={() => setVerProformas(true)}>📂 Ver proformas</button>
-          <button onClick={() => excelInforme(inf)} disabled={!hayDatos}>⬇ Excel</button>
-          <button className="primario" onClick={() => pdfInforme(inf)} disabled={!hayDatos}>⬇ PDF</button>
+          <button onClick={() => excelInforme(inf, orden)} disabled={!hayDatos}>⬇ Excel</button>
+          <button className="primario" onClick={() => pdfInforme(inf, orden)} disabled={!hayDatos}>⬇ PDF</button>
         </div>
       </div>
 
@@ -117,6 +119,13 @@ export default function InformeDiario() {
           <select value={contratista} onChange={(e) => setContratista(e.target.value)}>
             <option value="">Todos</option>
             {opcionesContr.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+          </select>
+        </div>
+        <div className="campo">
+          <label>Detalle de entregas</label>
+          <select value={orden} onChange={(e) => setOrden(e.target.value as OrdenDetalle)}>
+            <option value="hora">Por hora (cronológico)</option>
+            <option value="trabajador">Agrupado por trabajador, por RUT</option>
           </select>
         </div>
         <div className="campo" style={{ flex: '0 0 auto' }}><button onClick={cargar} disabled={cargando}>{cargando ? 'Cargando…' : 'Actualizar'}</button></div>
@@ -219,7 +228,7 @@ export default function InformeDiario() {
                 <table>
                   <thead><tr><th>RUT</th><th>Trabajador</th><th className="n">Entregas</th><th className="n">Totes</th><th className="n">Kilos</th><th className="n">Pago trabajador</th><th className="n">Pago contratista</th><th className="n">Total</th></tr></thead>
                   <tbody>
-                    {g.trabajadores.map((t) => (
+                    {trabajadoresOrdenados(g, orden).map((t) => (
                       <tr key={t.id}><td className="mono">{formatearRut(t.rut)}</td><td>{t.nombre}</td><td className="n">{t.entregas}</td><td className="n">{num(t.totes)}</td><td className="n">{kg(t.kilos)}</td><td className="n">{pesos(t.pagoTrab)}</td><td className="n">{pesos(t.pagoContr)}</td><td className="n"><b>{pesos(t.total)}</b></td></tr>
                     ))}
                   </tbody>
@@ -228,7 +237,7 @@ export default function InformeDiario() {
               </div>
 
               <div className="encabezado" style={{ margin: '1rem 0 .4rem' }}>
-                <h4 style={{ margin: 0 }}>Detalle de entregas por tote ({g.entregas.length})</h4>
+                <h4 style={{ margin: 0 }}>{orden === 'trabajador' ? 'Detalle de entregas por trabajador, ordenado por RUT' : 'Detalle de entregas por tote'} ({g.entregas.length})</h4>
                 <button className="chico" onClick={() => setAbierto({ ...abierto, [g.clave]: !abierto[g.clave] })}>{abierto[g.clave] ? 'Ocultar' : 'Ver detalle'}</button>
               </div>
               {abierto[g.clave] && (
@@ -236,9 +245,11 @@ export default function InformeDiario() {
                   <table>
                     <thead><tr><th>Hora</th><th>Trabajador</th><th>Jefe de cuadrilla</th><th>Cuartel</th><th>Variedad</th><th className="n">Cant.</th><th className="n">Kilos</th><th className="n">Pago trab.</th><th className="n">Pago contr.</th><th className="n">Total</th></tr></thead>
                     <tbody>
-                      {g.entregas.map((e) => (
+                      {detalleOrdenado(g, orden).map((x, i) => { const e = x as any; return e.subtotal ? (
+                        <tr key={'s' + i} className="fila-total"><td></td><td><b>Subtotal {e.trabajador}</b> <span className="muted">· {formatearRut(e.rut)} · {e.entregas} entrega(s)</span></td><td></td><td></td><td></td><td className="n"><b>{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</b></td><td className="n"><b>{kg(e.kilos)}</b></td><td className="n"><b>{pesos(e.pagoTrab)}</b></td><td className="n"><b>{pesos(e.pagoContr)}</b></td><td className="n"><b>{pesos(e.total)}</b></td></tr>
+                      ) : (
                         <tr key={e.id}><td>{e.hora}</td><td>{e.trabajador}</td><td>{e.jefe}</td><td>{e.cuartel}</td><td>{e.variedad}</td><td className="n">{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</td><td className="n">{kg(e.kilos)}</td><td className="n">{pesos(e.pagoTrab)}</td><td className="n">{pesos(e.pagoContr)}</td><td className="n">{pesos(e.total)}</td></tr>
-                      ))}
+                      ); })}
                     </tbody>
                   </table>
                 </div>

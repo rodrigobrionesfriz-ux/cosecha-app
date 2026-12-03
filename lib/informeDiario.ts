@@ -7,7 +7,7 @@ const hora24 = (iso: string) => new Intl.DateTimeFormat('es-CL', { hour: '2-digi
 export type AjusteHuerto = { huerto_id: string; huerto: string; envases: number; estimado: number; packing: number | null; factor: number };
 
 export type EntregaInf = {
-  id: string; hora: string; leido_en: string; trabajador: string; rut: string; jefe: string; huerto: string; cuartel: string;
+  id: string; hora: string; leido_en: string; trabajador_id: string; trabajador: string; rut: string; jefe: string; huerto: string; cuartel: string;
   variedad: string; envase: string; cantidad: number; kilos: number; pagoTrab: number; pagoContr: number; total: number;
 };
 export type TrabInf = { id: string; rut: string; nombre: string; entregas: number; totes: number; kilos: number; pagoTrab: number; pagoContr: number; total: number };
@@ -23,6 +23,28 @@ export type Informe = {
 };
 
 export const TITULO = 'Informe cosecha diaria';
+
+/** 'hora': detalle cronológico. 'trabajador': trabajadores ordenados por RUT y luego nombre, con sus totes agrupados y subtotal */
+export type OrdenDetalle = 'hora' | 'trabajador';
+const cuerpoRut = (r: string) => Number(String(r || '').toUpperCase().replace(/[^0-9K]/g, '').slice(0, -1)) || Number.MAX_SAFE_INTEGER;
+export function porRut(a: { rut: string; nombre?: string; trabajador?: string }, b: { rut: string; nombre?: string; trabajador?: string }) {
+  return cuerpoRut(a.rut) - cuerpoRut(b.rut) || (a.nombre ?? a.trabajador ?? '').localeCompare(b.nombre ?? b.trabajador ?? '');
+}
+/** Fila del detalle agrupado: una entrega o el subtotal de un trabajador */
+export type FilaDetalle = (EntregaInf & { subtotal: false }) | { subtotal: true; rut: string; trabajador: string; entregas: number; cantidad: number; kilos: number; pagoTrab: number; pagoContr: number; total: number };
+export function trabajadoresOrdenados(g: GrupoInf, orden: OrdenDetalle) {
+  return orden === 'trabajador' ? [...g.trabajadores].sort(porRut) : g.trabajadores;
+}
+export function detalleOrdenado(g: GrupoInf, orden: OrdenDetalle): FilaDetalle[] {
+  if (orden === 'hora') return g.entregas.map((e) => ({ ...e, subtotal: false as const }));
+  const out: FilaDetalle[] = [];
+  for (const t of trabajadoresOrdenados(g, orden)) {
+    const es = g.entregas.filter((e) => e.trabajador_id === t.id).sort((a, b) => a.leido_en.localeCompare(b.leido_en));
+    out.push(...es.map((e) => ({ ...e, subtotal: false as const })));
+    out.push({ subtotal: true, rut: t.rut, trabajador: t.nombre, entregas: es.length, cantidad: t.totes, kilos: t.kilos, pagoTrab: t.pagoTrab, pagoContr: t.pagoContr, total: t.total });
+  }
+  return out;
+}
 
 /** Calcula los factores de packing por huerto (factor 1 si no hay dato de packing) */
 export function calcularAjustes(filas: Fila[], packing: Record<string, number | null>): AjusteHuerto[] {
@@ -58,7 +80,7 @@ export function armarInforme(filas: Fila[], o: {
     const cant = Number(f.cantidad);
     const kilos = Number(f.kilos_estimados) * (factor[f.huerto_id] ?? 1);
     const pt = Number(f.monto || 0), pc = Number(f.monto_recargo || 0), tot = Number(f.monto_total ?? pt + pc);
-    g.entregas.push({ id: f.id, hora: hora24(f.leido_en), leido_en: f.leido_en, trabajador: f.trabajador, rut: f.rut, jefe: f.jefe || f.cuadrilla || '—',
+    g.entregas.push({ id: f.id, hora: hora24(f.leido_en), leido_en: f.leido_en, trabajador_id: f.trabajador_id, trabajador: f.trabajador, rut: f.rut, jefe: f.jefe || f.cuadrilla || '—',
       huerto: f.huerto, cuartel: f.cuartel, variedad: f.variedad || '', envase: f.envase, cantidad: cant, kilos, pagoTrab: pt, pagoContr: pc, total: tot });
     const t = g._t.get(f.trabajador_id) || { id: f.trabajador_id, rut: f.rut, nombre: f.trabajador, entregas: 0, totes: 0, kilos: 0, pagoTrab: 0, pagoContr: 0, total: 0 };
     t.entregas++; t.totes += cant; t.kilos += kilos; t.pagoTrab += pt; t.pagoContr += pc; t.total += tot;
@@ -95,7 +117,7 @@ export function textoPacking(inf: Informe) {
 }
 
 /* ===================== Excel ===================== */
-export async function excelInforme(inf: Informe) {
+export async function excelInforme(inf: Informe, orden: OrdenDetalle = 'hora') {
   const XLSX = await import('xlsx');
   const libro = XLSX.utils.book_new();
   const cab = [[inf.empresa], [inf.empresaRut ? `RUT ${formatearRut(inf.empresaRut)}` : ''], [TITULO], [`Fecha: ${fechaCL(inf.fecha)} · Huerto: ${inf.huerto}`], [textoPacking(inf)], []];
@@ -116,12 +138,14 @@ export async function excelInforme(inf: Informe) {
       [`Contratista: ${g.contratista}${g.rut ? ' · RUT ' + formatearRut(g.rut) : ''} · ${g.pct}`], [],
       ['TRABAJADORES'],
       ['RUT', 'Trabajador', 'Entregas', 'Totes', 'Kilos', 'Pago trabajador $', 'Pago contratista $', 'Total $'],
-      ...g.trabajadores.map((t) => [formatearRut(t.rut), t.nombre, t.entregas, t.totes, round1(t.kilos), Math.round(t.pagoTrab), Math.round(t.pagoContr), Math.round(t.total)]),
+      ...trabajadoresOrdenados(g, orden).map((t) => [formatearRut(t.rut), t.nombre, t.entregas, t.totes, round1(t.kilos), Math.round(t.pagoTrab), Math.round(t.pagoContr), Math.round(t.total)]),
       ['TOTAL', '', g.entregas.length, g.totes, round1(g.kilos), Math.round(g.pagoTrab), Math.round(g.pagoContr), Math.round(g.total)],
       [],
-      ['DETALLE DE ENTREGAS POR TOTE'],
+      [orden === 'trabajador' ? 'DETALLE DE ENTREGAS POR TRABAJADOR (ORDENADO POR RUT)' : 'DETALLE DE ENTREGAS POR TOTE'],
       ['Hora', 'RUT', 'Trabajador', 'Jefe de cuadrilla', 'Huerto', 'Cuartel', 'Variedad', 'Cantidad', 'Kilos', 'Pago trabajador $', 'Pago contratista $', 'Total $'],
-      ...g.entregas.map((e) => [e.hora, formatearRut(e.rut), e.trabajador, e.jefe, e.huerto, e.cuartel, e.variedad, e.cantidad, round1(e.kilos), Math.round(e.pagoTrab), Math.round(e.pagoContr), Math.round(e.total)]),
+      ...detalleOrdenado(g, orden).map((e) => e.subtotal
+        ? ['', formatearRut(e.rut), `Subtotal ${e.trabajador} (${(e as any).entregas} entregas)`, '', '', '', '', e.cantidad, round1(e.kilos), Math.round(e.pagoTrab), Math.round(e.pagoContr), Math.round(e.total)]
+        : [(e as EntregaInf).hora, formatearRut(e.rut), e.trabajador, (e as EntregaInf).jefe, (e as EntregaInf).huerto, (e as EntregaInf).cuartel, (e as EntregaInf).variedad, e.cantidad, round1(e.kilos), Math.round(e.pagoTrab), Math.round(e.pagoContr), Math.round(e.total)]),
     ];
     const h = XLSX.utils.aoa_to_sheet(filas);
     h['!cols'] = [12, 30, 26, 22, 16, 16, 14, 10, 10, 16, 16, 12].map((w) => ({ wch: w }));
@@ -147,7 +171,7 @@ export function formatoMiles(XLSX: any, hoja: any) {
 /* ===================== PDF ===================== */
 type Col<T> = { t: string; w: number; v: (x: T) => string; der?: boolean };
 
-export async function pdfInforme(inf: Informe) {
+export async function pdfInforme(inf: Informe, orden: OrdenDetalle = 'hora') {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10;
@@ -173,7 +197,7 @@ export async function pdfInforme(inf: Informe) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...color);
     doc.text(t, M, y + 4); y += 7;
   };
-  function tabla<T>(cols: Col<T>[], filas: T[], total?: string[]) {
+  function tabla<T>(cols: Col<T>[], filas: T[], total?: string[], resaltar?: (f: T) => boolean) {
     const ancho = W - 2 * M; const suma = cols.reduce((a, c) => a + c.w, 0); const esc = ancho / suma;
     const cabecera = () => {
       doc.setFillColor(31, 74, 39); doc.rect(M, y, ancho, 6.5, 'F');
@@ -200,7 +224,7 @@ export async function pdfInforme(inf: Informe) {
       y += alto;
     };
     doc.setFontSize(7.5);
-    filas.forEach((f, i) => fila(cols.map((c) => c.v(f)), i));
+    filas.forEach((f, i) => fila(cols.map((c) => c.v(f)), i, !!resaltar?.(f)));
     if (total) fila(total, 0, true);
     y += 4;
   }
@@ -251,16 +275,17 @@ export async function pdfInforme(inf: Informe) {
       { t: 'Entregas', w: 14, v: (t) => num(t.entregas), der: true }, { t: 'Totes', w: 14, v: (t) => num(t.totes), der: true },
       { t: 'Kilos', w: 16, v: (t) => kg(t.kilos), der: true }, { t: 'Pago trabajador', w: 24, v: (t) => pesos(t.pagoTrab), der: true },
       { t: 'Pago contratista', w: 24, v: (t) => pesos(t.pagoContr), der: true }, { t: 'Total', w: 22, v: (t) => pesos(t.total), der: true },
-    ], g.trabajadores, ['TOTAL', `${g.trabajadores.length} trabajador(es)`, num(g.entregas.length), num(g.totes), kg(g.kilos), pesos(g.pagoTrab), pesos(g.pagoContr), pesos(g.total)]);
+    ], trabajadoresOrdenados(g, orden), ['TOTAL', `${g.trabajadores.length} trabajador(es)`, num(g.entregas.length), num(g.totes), kg(g.kilos), pesos(g.pagoTrab), pesos(g.pagoContr), pesos(g.total)]);
 
-    titulo('Detalle de entregas por tote');
-    tabla<EntregaInf>([
-      { t: 'Hora', w: 10, v: (e) => e.hora }, { t: 'RUT', w: 19, v: (e) => formatearRut(e.rut) }, { t: 'Trabajador', w: 44, v: (e) => e.trabajador },
-      { t: 'Jefe de cuadrilla', w: 32, v: (e) => e.jefe }, { t: 'Cuartel', w: 22, v: (e) => e.cuartel }, { t: 'Variedad', w: 16, v: (e) => e.variedad },
+    titulo(orden === 'trabajador' ? 'Detalle de entregas por trabajador (ordenado por RUT)' : 'Detalle de entregas por tote');
+    tabla<FilaDetalle>([
+      { t: 'Hora', w: 10, v: (e) => (e.subtotal ? '' : (e as EntregaInf).hora) }, { t: 'RUT', w: 19, v: (e) => formatearRut(e.rut) },
+      { t: 'Trabajador', w: 44, v: (e) => (e.subtotal ? `Subtotal · ${(e as any).entregas} entrega(s)` : e.trabajador) },
+      { t: 'Jefe de cuadrilla', w: 32, v: (e) => (e.subtotal ? '' : (e as EntregaInf).jefe) }, { t: 'Cuartel', w: 22, v: (e) => (e.subtotal ? '' : (e as EntregaInf).cuartel) }, { t: 'Variedad', w: 16, v: (e) => (e.subtotal ? '' : (e as EntregaInf).variedad) },
       { t: 'Cant.', w: 9, v: (e) => num(e.cantidad, e.cantidad % 1 ? 1 : 0), der: true }, { t: 'Kilos', w: 12, v: (e) => kg(e.kilos), der: true },
       { t: 'Pago trab.', w: 16, v: (e) => pesos(e.pagoTrab), der: true }, { t: 'Pago contr.', w: 16, v: (e) => pesos(e.pagoContr), der: true },
       { t: 'Total', w: 16, v: (e) => pesos(e.total), der: true },
-    ], g.entregas, ['', '', 'TOTAL', '', '', '', num(g.totes), kg(g.kilos), pesos(g.pagoTrab), pesos(g.pagoContr), pesos(g.total)]);
+    ], detalleOrdenado(g, orden), ['', '', 'TOTAL', '', '', '', num(g.totes), kg(g.kilos), pesos(g.pagoTrab), pesos(g.pagoContr), pesos(g.total)], (e) => !!e.subtotal);
 
     if (y + 26 > H - 14) nuevaPagina();
     y += 16;
