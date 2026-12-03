@@ -465,3 +465,26 @@ input.dudoso, select.dudoso { background: var(--ambar-claro); border-color: var(
 tr.fila-total td { background: var(--paja-2); }
 .lineas { width: 100%; }
 .punto-ley { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin: 0 .25rem 0 .1rem; vertical-align: middle; }
+
+/* Dashboard: resaltar tarjetas al pasar el cursor */
+.dashboard .kpi, .dashboard .tarjeta {
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+@media (hover: hover) {
+  .dashboard .kpi:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .12), 0 0 0 2px var(--acento, var(--verde));
+    border-color: var(--acento, var(--verde));
+    z-index: 1;
+  }
+  .dashboard .kpi:hover .v { transform: scale(1.04); }
+  .dashboard .kpi .v { transition: transform .18s ease; transform-origin: left center; }
+  .dashboard .tarjeta:hover {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .10);
+    border-color: var(--verde);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard .kpi, .dashboard .tarjeta, .dashboard .kpi .v { transition: none; }
+  .dashboard .kpi:hover, .dashboard .kpi:hover .v { transform: none; }
+}
