@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { cargarEntregas, Fila } from '@/lib/reportes';
 import { cargarTabla, useTabla } from '@/lib/datos';
 import { supabase } from '@/lib/supabase';
-import { hoyISO, horaCorta, num } from '@/lib/util';
+import { fechaCL, formatearRut, hoyISO, horaCorta, num } from '@/lib/util';
+import { useAuth } from '@/lib/auth';
+import type { DatosGerencia, Grafico } from '@/lib/reporteGerencia';
 import { asignarColores, BarrasH, Columnas, ColumnasApiladas, Leyenda, Lineas, PALETA, Punto, TablaPuntos, TarjetaGrafico } from '@/components/Graficos';
 
 type Vista = 'Diario' | 'Temporada';
@@ -57,6 +59,8 @@ const aPuntos = (l: Acum[], detalle: (a: Acum) => string): Punto[] =>
 
 export default function Dashboard() {
   const hoy = hoyISO();
+  const { perfil } = useAuth();
+  const [generando, setGenerando] = useState(false);
   const [vista, setVista] = useState<Vista>('Diario');
   const [fecha, setFecha] = useState(hoy);
   const [desde, setDesde] = useState(inicioTemporada(hoy));
@@ -283,6 +287,75 @@ export default function Dashboard() {
   const jorHaBase = cuartelesHa.reduce((t, c) => t + (kgCuartel.get(c.id)?.jornadas.size ?? 0), 0);
   const pagoHaBase = cuartelesHa.reduce((t, c) => t + (kgCuartel.get(c.id)?.pago ?? 0), 0);
 
+  // ---------- Reporte a gerencia (PDF, 2 páginas) ----------
+  async function reporteGerencia() {
+    setGenerando(true);
+    try {
+      const nom = (l: any[], id: string, def: string) => (id ? l.find((x) => x.id === id)?.nombre ?? def : def);
+      const filtros = [`Huerto: ${nom(huertos.filas, huertoId, 'Todos')}`, `Especie: ${nom(especies.filas, especieId, 'Todas')}`, `Variedad: ${nom(variedades.filas, variedadId, 'Todas')}`].join(' · ');
+      const periodo = diario ? `Día ${fechaCL(fecha)}` : `${temporadaSel ? 'Temporada ' + temporadaSel + ' · ' : ''}${fechaCL(desde)} al ${fechaCL(fecha)}`;
+      const pg = (l: Punto[], col?: Record<string, string>) => l.map((p) => ({ etiqueta: p.etiqueta, valor: p.valor, color: p.color ?? col?.[p.clave] }));
+      const topVar = r.porVariedad[0], topCua = r.porCuadrilla[0];
+      const resumen = r.kilos ? [
+        `${diario ? 'En el día se cosecharon' : 'En el período se cosecharon'} ${num(r.kilos)} kg en ${num(r.envases)} envases, con ${num(r.trabajadores)} trabajadores (${num(r.jornadas)} jornadas${diario ? '' : ` en ${r.dias} días con cosecha`}).`,
+        `Rendimiento promedio: ${num(rendimiento, 1)} kg por trabajador al día${haTotal ? ` y ${num(porHa(kilosHaBase))} kg por hectárea (${num(haTotal, 2)} ha de ${nombresVarHa.join(', ')})` : ''}.`,
+        topVar && r.porVariedad.length > 1 ? `La variedad con más kilos fue ${topVar.etiqueta} (${num((topVar.kilos / r.kilos) * 100)}%).` : '',
+        topCua && r.porCuadrilla.length > 1 ? `La cuadrilla con más kilos fue ${topCua.etiqueta} (${num(topCua.kilos)} kg).` : '',
+        `Costo total de cosecha $${num(r.pago)}, equivalente a $${num(r.pago / r.kilos, 1)} por kg.`,
+      ].filter(Boolean) : ['Sin cosecha registrada para los filtros aplicados.'];
+      const tendencia: Grafico = diario
+        ? { tipo: 'columnas', titulo: 'Kilos por hora', sub: 'Kilos estimados entregados en cada hora del día', unidad: 'kg', datos: pg(pHoraKg), color: 'var(--s4)' }
+        : { tipo: 'columnas', titulo: 'Kilos por día', sub: 'Avance diario del período', unidad: 'kg', datos: pg(pDia), color: 'var(--s4)' };
+      const pagina2: Grafico[] = [
+        { tipo: 'apiladas', titulo: 'Trabajadores cosechando por día', sub: `Separados por contratista · ${rangoTxt}`, unidad: 'trab.', categorias: trabDia.map((t) => t.etiqueta), series: contrCols, colores: colContr, valores: trabDia.map((t) => t.por) },
+        { tipo: 'columnas', titulo: 'Rendimiento diario por trabajador', sub: `Kg promedio por trabajador cada día · ${rangoTxt}`, unidad: 'kg/trab.', datos: pg(pRend), color: 'var(--s3)' },
+        ...(diario ? [{ tipo: 'columnas', titulo: 'Trabajadores por hora', sub: 'Trabajadores distintos que entregaron en cada hora', unidad: 'trab.', datos: pg(pHoraTrab), color: 'var(--s5)' } as Grafico] : []),
+        { tipo: 'barras', titulo: 'Top 10 kilos por día', sub: diario ? 'Kilos del trabajador en el día' : 'Kilos ÷ días trabajados', unidad: 'kg/día', datos: pg(pTopDia) },
+        { tipo: 'barras', titulo: 'Top 10 kilos por hora', sub: 'Kilos ÷ horas entre la primera y la última entrega del día', unidad: 'kg/h', datos: pg(pTopHora) },
+      ];
+      const datos: DatosGerencia = {
+        empresa: perfil?.empresa?.nombre || '', empresaRut: perfil?.empresa?.rut ? formatearRut(perfil.empresa.rut) : '',
+        periodo, filtros, resumen,
+        kpis: [
+          { titulo: 'Producción', items: [
+            { v: num(r.kilos), l: 'Kilos estimados', color: 'var(--s4)' }, { v: num(r.envases), l: 'Envases', color: 'var(--s2)' },
+            { v: num(r.trabajadores), l: 'Trabajadores', color: 'var(--s5)' }, { v: num(rendimiento, 1), l: 'Kg por trabajador al día', color: 'var(--s3)' },
+            diario ? { v: ultima ? horaCorta(ultima.leido_en) : '-', l: 'Última lectura', color: 'var(--s6)' } : { v: String(r.dias), l: 'Días con cosecha', color: 'var(--s6)' },
+          ] },
+          { titulo: 'Costos', items: [
+            { v: '$' + num(r.pagoTrab), l: 'A pagar a trabajadores', color: 'var(--s2)' },
+            { v: '$' + num(r.recargo), l: `A pagar a contratistas${pctContratistas ? ' · ' + pctContratistas : ''}`, color: 'var(--s7)' },
+            { v: '$' + num(r.pago), l: 'Total a pagar', destacado: true },
+            { v: r.kilos ? '$' + num(r.pago / r.kilos, 1) : '-', l: 'Costo de cosecha por kg', color: 'var(--s3)' },
+          ] },
+          { titulo: 'Por hectárea', items: [
+            { v: haTotal ? num(porHa(kilosHaBase)) : '-', l: `Kg por hectárea${haTotal ? ` (${num(haTotal, 2)} ha)` : ''}`, color: 'var(--s4)' },
+            { v: haTotal ? num(porHa(envHaBase)) : '-', l: 'Envases por hectárea', color: 'var(--s2)' },
+            { v: haTotal ? num(porHa(jorHaBase), 1) : '-', l: 'Jornadas por hectárea', color: 'var(--s5)' },
+            { v: haTotal ? '$' + num(porHa(pagoHaBase)) : '-', l: 'Costo de cosecha por hectárea', color: 'var(--s7)' },
+          ] },
+        ],
+        pagina1: [
+          tendencia,
+          { tipo: 'barras', titulo: 'Kilos por variedad', sub: diario ? 'Cosechado en el día' : 'Acumulado del período', unidad: 'kg', datos: pg(pVariedad, colVariedad) },
+          { tipo: 'barras', titulo: 'Kg por hectárea por variedad', sub: 'Kilos de la variedad ÷ hectáreas de la variedad', unidad: 'kg/ha', datos: pg(pHaVariedad, colVariedad) },
+          { tipo: 'barras', titulo: 'Kilos por cuadrilla', sub: 'Cuadrilla o jefe que registró la entrega', unidad: 'kg', datos: pg(pCuadrilla, colCuadrilla), max: 8 },
+          { tipo: 'barras', titulo: 'Kilos por cuartel y variedad', sub: 'Principales cuarteles', unidad: 'kg', datos: pg(pCuartel, colCuartel), max: 8 },
+        ],
+        pagina2,
+        contratistas: r.contratistas.map((c) => ({ nombre: c.nombre, pct: [...c.pcts].map((p) => num(p, 1) + '%').join(' / ') || '0%', base: c.base, recargo: c.recargo })),
+        acopio: binsF.length ? [
+          { v: String(ac.cosechados), l: 'Bins cosechados en campo', color: 'var(--s4)' }, { v: String(ac.recibidos), l: 'Recibidos en acopio', color: 'var(--s2)' },
+          { v: String(ac.pendientes), l: 'Sin recepción', color: 'var(--s7)' }, { v: String(ac.despachados), l: 'Despachados', color: 'var(--s5)' },
+          { v: ac.minutos == null ? '-' : num(ac.minutos), l: 'Min. de campo a acopio', color: 'var(--s3)' },
+        ] : undefined,
+      };
+      const { pdfGerencia } = await import('@/lib/reporteGerencia');
+      await pdfGerencia(datos);
+    } catch (e: any) { setError('No se pudo generar el reporte: ' + e.message); }
+    setGenerando(false);
+  }
+
   return (
     <div className="dashboard">
       <div className="encabezado">
@@ -290,6 +363,7 @@ export default function Dashboard() {
         <div className="acciones no-print">
           <button onClick={cargar}>Actualizar</button>
           <button onClick={() => window.print()}>PDF</button>
+          <button className="primario" onClick={reporteGerencia} disabled={generando || cargando}>{generando ? 'Generando…' : '📄 Reporte gerencia'}</button>
         </div>
       </div>
 
