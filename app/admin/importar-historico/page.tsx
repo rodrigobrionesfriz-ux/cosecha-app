@@ -145,7 +145,19 @@ export default function ImportarHistorico() {
         cuar[k] = data.id;
       }
       // 3. Trabajadores nuevos
-      const existentes = new Map((await cargarTabla<any>('trabajadores', 'id,rut')).map((t) => [t.rut, t.id]));
+      const actuales = await cargarTabla<any>('trabajadores', 'id,rut,nombres,apellido_paterno');
+      const existentes = new Map(actuales.map((t) => [t.rut, t.id]));
+      // Trabajadores que existen sin nombre (creados en terreno como "S/N"): se completan con el nombre del archivo
+      const sinNombre = new Map(actuales.filter((t) => /^(s\/n|\(sin nombre\))?$/i.test(String(t.nombres ?? '').trim()) || String(t.apellido_paterno ?? '').startsWith('(')).map((t) => [t.rut, t.id]));
+      const completados = new Set<string>();
+      for (const f of lect.filas) {
+        const id = sinNombre.get(f.rut);
+        if (!id || completados.has(f.rut) || !f.nombres || !f.apellidos) continue;
+        const [pat, mat] = separarApellidos(f.apellidos);
+        const { error } = await supabase.from('trabajadores').update({ nombres: f.nombres, apellido_paterno: pat || null, apellido_materno: mat || null }).eq('id', id);
+        if (error) throw new Error(`Trabajador ${f.rut}: ${error.message}`);
+        completados.add(f.rut);
+      }
       const nuevos = new Map<string, any>();
       for (const f of lect.filas) {
         if (existentes.has(f.rut) || nuevos.has(f.rut)) continue;
@@ -281,7 +293,7 @@ export default function ImportarHistorico() {
               </table>
             </div>
             <div className="alerta info">
-              Los trabajadores se buscan por RUT; los que no existen se crean con su nombre del archivo. Los pagos de estas temporadas se calculan con las
+              Los trabajadores se buscan por RUT; los que no existen se crean con su nombre del archivo, y los que estaban sin nombre (S/N) se completan con el nombre del archivo. Los pagos de estas temporadas se calculan con las
               tarifas vigentes en cada fecha: si quieres ver pagos históricos, agrega en <a href="/admin/config/">Reglas y tarifas</a> las tarifas con su fecha de inicio.
             </div>
             {faltantes.length > 0 && <div className="alerta error">Falta asociar: {faltantes.join(', ')}.</div>}

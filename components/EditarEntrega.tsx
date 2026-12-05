@@ -51,13 +51,10 @@ export default function EditarEntrega({ fila, modo, onCerrar, onListo, titulo }:
   const trabajadoresFiltrados = useMemo(() => {
     if (!m) return [];
     const b = buscar.toLowerCase();
-    const l = m.trabajadores.filter((t: any) => !b || `${t.rut} ${t.nombres} ${t.apellido_paterno ?? ''} ${t.apellido_materno ?? ''}`.toLowerCase().includes(b));
-    // asegurar que el actual siempre esté en la lista
-    if (!l.some((t: any) => t.id === f.trabajador_id)) {
-      const act = m.trabajadores.find((t: any) => t.id === f.trabajador_id);
-      if (act) l.unshift(act);
-    }
-    return l.slice(0, 200);
+    const l = m.trabajadores.filter((t: any) => t.id !== f.trabajador_id && (!b || `${t.rut} ${t.nombres} ${t.apellido_paterno ?? ''} ${t.apellido_materno ?? ''}`.toLowerCase().includes(b)));
+    // el trabajador actual va siempre primero: si quedaba fuera del corte de 200, el selector mostraba otro
+    const act = m.trabajadores.find((t: any) => t.id === f.trabajador_id);
+    return [...(act ? [act] : []), ...l.slice(0, 200)];
   }, [m, buscar, f.trabajador_id]);
 
   async function confirmar(e: React.FormEvent) {
