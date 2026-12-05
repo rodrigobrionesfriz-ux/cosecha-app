@@ -10,6 +10,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
     "dexie": "^4.4.7",
+    "html2canvas": "^1.4.1",
     "html5-qrcode": "^2.3.8",
     "jspdf": "^4.2.1",
     "mrz": "^5.0.2",

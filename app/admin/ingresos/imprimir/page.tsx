@@ -15,6 +15,40 @@ export default function ImprimirIRL() {
   const [llenarRiohs, setLlenarRiohs] = useState(true);
   const [escala, setEscala] = useState(1);
   const caja = useRef<HTMLDivElement>(null);
+  const [enviando, setEnviando] = useState('');
+
+  /** Arma el PDF de las 2 hojas (para cuando no hay impresora configurada) y lo comparte por correo, WhatsApp, etc. */
+  async function compartirPdf() {
+    if (!f || !caja.current) return;
+    setEnviando('Generando PDF…');
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+      const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+      const hojas = Array.from(caja.current.querySelectorAll<HTMLElement>('.irl-hoja'));
+      for (let i = 0; i < hojas.length; i++) {
+        const lienzo = await html2canvas(hojas[i], {
+          scale: 2, backgroundColor: '#ffffff', windowWidth: 900,
+          onclone: (d) => { d.querySelectorAll<HTMLElement>('.irl-hojas > div').forEach((x) => { x.style.zoom = '1'; }); d.querySelectorAll<HTMLElement>('.irl-hoja').forEach((x) => { x.style.boxShadow = 'none'; x.style.margin = '0'; }); },
+        });
+        if (i) doc.addPage();
+        doc.addImage(lienzo.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, 215.9, 279.4);
+      }
+      const nombre = `IRL_RIOHS_${f.rut}_${f.nombre_completo}`.replace(/[^\w-]+/g, '_') + '.pdf';
+      const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
+      const asunto = `IRL y Reglamento Interno - ${f.nombre_completo} (${f.rut})`;
+      const nav: any = navigator;
+      if (nav.canShare?.({ files: [archivo] })) {
+        setEnviando('Elige correo o la app para enviar…');
+        try { await nav.share({ files: [archivo], title: asunto, text: `Adjunto ${asunto} para imprimir y firmar.` }); }
+        catch (e: any) { if (e?.name !== 'AbortError') throw e; }
+      } else {
+        // Computador: se descarga el PDF y se abre un correo nuevo para adjuntarlo
+        doc.save(nombre);
+        location.href = `mailto:?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(`Adjunto ${asunto} para imprimir y firmar.\n\n(Adjunta el archivo ${nombre} que se acaba de descargar.)`)}`;
+      }
+    } catch (e: any) { alert('No se pudo generar el PDF: ' + (e?.message || e)); }
+    setEnviando('');
+  }
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('id');
@@ -52,9 +86,10 @@ export default function ImprimirIRL() {
         <label className="check"><input type="checkbox" checked={llenarRiohs} onChange={(e) => setLlenarRiohs(e.target.checked)} /> Completar nombre, RUT y fecha en el acuse del Reglamento (si no, el trabajador los escribe a mano)</label>
         <div className="acciones" style={{ marginTop: '.6rem' }}>
           <button className="primario" onClick={() => window.print()}>🖨️ Imprimir IRL y Reglamento</button>
+          <button onClick={compartirPdf} disabled={!!enviando}>{enviando || '📧 Enviar PDF por correo'}</button>
           <button onClick={() => window.close()}>Cerrar</button>
         </div>
-        <p className="muted" style={{ margin: '.5rem 0 0', fontSize: '.85rem' }}>Se imprimen 2 hojas tamaño carta. En la ventana de impresión deja los márgenes en &quot;Predeterminados&quot; o &quot;Ninguno&quot; y desactiva encabezados y pies de página del navegador.</p>
+        <p className="muted" style={{ margin: '.5rem 0 0', fontSize: '.85rem' }}>Se imprimen 2 hojas tamaño carta. En la ventana de impresión deja los márgenes en &quot;Predeterminados&quot; o &quot;Ninguno&quot; y desactiva encabezados y pies de página del navegador. Si no hay impresora a mano, «Enviar PDF por correo» genera el PDF para mandarlo por correo o WhatsApp e imprimirlo en otro equipo.</p>
       </div>
 
       <div className="irl-hojas" ref={caja}>
