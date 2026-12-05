@@ -19,9 +19,12 @@ type Form = {
   direccion: string; comuna: string; contratista: string; // '' = sin elegir, 'propio' = interno
   contacto_nombre: string; contacto_parentesco: string; celular8: string; fecha_ingreso: string; observacion: string;
 };
+// Contratista de la cuadrilla que se está ingresando: se recuerda para el siguiente trabajador
+const CLAVE_CONTR = 'ingreso.contratista';
+const contrRecordado = () => { try { return localStorage.getItem(CLAVE_CONTR) || ''; } catch { return ''; } };
 const vacio = (): Form => ({
   rut: '', extranjero: false, nombres: '', apellido_paterno: '', apellido_materno: '', fecha_nacimiento: '', sexo: '', nacionalidad: '', mrz_texto: '', cedula_serie: '',
-  cedula_vencimiento: '', qr_texto: '', direccion: '', comuna: '', contratista: '', contacto_nombre: '', contacto_parentesco: '',
+  cedula_vencimiento: '', qr_texto: '', direccion: '', comuna: '', contratista: contrRecordado(), contacto_nombre: '', contacto_parentesco: '',
   celular8: '', fecha_ingreso: hoyISO(), observacion: '',
 });
 const desdeFicha = (f: Ficha): Form => ({
@@ -92,7 +95,10 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
   const [guardado, setGuardado] = useState<string | null>(inicial?.trabajador_id ?? null); // trabajador_id
   const [cambios, setCambios] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const set = (k: keyof Form, v: any) => { setF((x) => ({ ...x, [k]: v })); setCambios(true); };
+  const set = (k: keyof Form, v: any) => {
+    setF((x) => ({ ...x, [k]: v })); setCambios(true);
+    if (k === 'contratista' && !inicial) { try { localStorage.setItem(CLAVE_CONTR, v); } catch { /* sin almacenamiento */ } }
+  };
 
   const rutOk = f.extranjero ? f.rut.trim().length >= 3 : rutValido(f.rut);
   const celOk = /^\d{8}$/.test(f.celular8);
@@ -104,6 +110,9 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
     direccion: !!f.direccion.trim(), contratista: !!f.contratista, contacto_nombre: !!f.contacto_nombre.trim(),
     contacto_parentesco: !!f.contacto_parentesco.trim(), celular8: celOk,
   };
+  // Pre-registro: con los datos del carnet + contratista ya se puede guardar e imprimir; el resto se completa después
+  const minimos = ['contratista', 'rut', 'nombres', 'apellido_paterno', 'fecha_ingreso'];
+  const preOk = minimos.every((k) => validos[k]);
   const siguiente = Object.keys(validos).find((k) => !validos[k]);
   const faltan = Object.values(validos).filter((v) => !v).length;
   const [tocados, setTocados] = useState<Set<string>>(new Set());
@@ -127,7 +136,9 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
     setF((x) => {
       const base = fi ? desdeFicha(fi) : { ...x, nombres: t.nombres, apellido_paterno: t.apellido_paterno ?? '', apellido_materno: t.apellido_materno ?? '', contratista: t.contratista_id ?? x.contratista };
       // lo recién leído del carnet manda sobre lo guardado
-      return { ...base, ...Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => v)), rut: formatearRut(r) };
+      // en un ingreso nuevo manda el contratista elegido arriba para la cuadrilla
+      const contratista = !inicial && x.contratista ? x.contratista : base.contratista;
+      return { ...base, ...Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => v)), rut: formatearRut(r), contratista };
     });
     setGuardado(fi ? t.id : null);
     setMsg({ t: 'aviso', m: fi ? `Este trabajador ya tiene ficha de ingreso (${fechaCorta(fi.fecha_ingreso)}). Revisa los datos y guarda para actualizarla.` : 'Trabajador ya registrado en el sistema: se completaron sus nombres. Falta su ficha de ingreso.' });
@@ -176,14 +187,17 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
     } finally { setLeyendo(null); }
   }
 
-  async function guardar(e?: React.FormEvent) {
+  async function guardar(e?: React.FormEvent, pre = false): Promise<string | null> {
     e?.preventDefault();
-    if (!rutOk) return setMsg({ t: 'error', m: 'RUT inválido.' });
-    if (!f.nombres.trim() || !f.apellido_paterno.trim()) return setMsg({ t: 'error', m: 'Faltan nombres o apellido paterno.' });
-    if (!f.direccion.trim()) return setMsg({ t: 'error', m: 'Falta la dirección particular.' });
-    if (!f.contratista) return setMsg({ t: 'error', m: 'Selecciona el contratista (o Propio / interno).' });
-    if (!f.contacto_nombre.trim() || !f.contacto_parentesco.trim()) return setMsg({ t: 'error', m: 'Falta el nombre o el parentesco del contacto.' });
-    if (!celOk) return setMsg({ t: 'error', m: 'El celular de contacto debe tener los 8 dígitos después del +569.' });
+    const falla = (m: string) => { setMsg({ t: 'error', m }); return null; };
+    if (!f.contratista) return falla('Selecciona el contratista (o Propio / interno).');
+    if (!rutOk) return falla('RUT inválido.');
+    if (!f.nombres.trim() || !f.apellido_paterno.trim()) return falla('Faltan nombres o apellido paterno.');
+    if (!pre) {
+      if (!f.direccion.trim()) return falla('Falta la dirección particular. Si solo quieres imprimir ahora, usa «Pre-registrar e imprimir».');
+      if (!f.contacto_nombre.trim() || !f.contacto_parentesco.trim()) return falla('Falta el nombre o el parentesco del contacto.');
+      if (!celOk) return falla('El celular de contacto debe tener los 8 dígitos después del +569.');
+    } else if (f.celular8 && !celOk) return falla('El celular de contacto debe tener 8 dígitos, o déjalo vacío para completarlo después.');
     setOcupado(true);
     const { data, error } = await supabase.rpc('registrar_ingreso', {
       p: {
@@ -191,14 +205,26 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
         nombres: f.nombres, apellido_paterno: f.apellido_paterno, apellido_materno: f.apellido_materno,
         fecha_nacimiento: f.fecha_nacimiento, sexo: f.sexo, nacionalidad: f.nacionalidad, mrz_texto: f.mrz_texto, cedula_serie: f.cedula_serie, cedula_vencimiento: f.cedula_vencimiento, qr_texto: f.qr_texto,
         direccion: f.direccion, comuna: f.comuna, contratista_id: f.contratista === PROPIO ? null : f.contratista,
-        contacto_nombre: f.contacto_nombre, contacto_parentesco: f.contacto_parentesco, contacto_celular: '+569' + f.celular8,
+        contacto_nombre: f.contacto_nombre, contacto_parentesco: f.contacto_parentesco, contacto_celular: f.celular8 ? '+569' + f.celular8 : '',
         fecha_ingreso: f.fecha_ingreso, observacion: f.observacion,
       },
     });
     setOcupado(false);
-    if (error) return setMsg({ t: 'error', m: errorAmigable(error.message) });
+    if (error) return falla(errorAmigable(error.message));
     setGuardado(data as string); setCambios(false);
-    setMsg({ t: 'ok', m: `Ingreso de ${f.nombres} ${f.apellido_paterno} guardado. Ya puedes imprimir el IRL y el acuse del Reglamento Interno.` });
+    setMsg(faltan && pre
+      ? { t: 'aviso', m: `Pre-registro de ${f.nombres} ${f.apellido_paterno} guardado e impreso. Quedan datos por completar (domicilio y contacto): búscalo en «Listado» como «Datos pendientes».` }
+      : { t: 'ok', m: `Ingreso de ${f.nombres} ${f.apellido_paterno} guardado. Ya puedes imprimir el IRL y el acuse del Reglamento Interno.` });
+    return data as string;
+  }
+
+  /** Guarda lo mínimo (si hay cambios) y abre la impresión. La ventana se abre antes de guardar para que el navegador no la bloquee. */
+  async function preImprimir() {
+    if (!preOk) { setMsg({ t: 'error', m: 'Para imprimir faltan: ' + minimos.filter((k) => !validos[k]).map((k) => ({ contratista: 'contratista', rut: 'RUT', nombres: 'nombres', apellido_paterno: 'apellido paterno', fecha_ingreso: 'fecha de ingreso' } as any)[k]).join(', ') + '.' }); return; }
+    const w = window.open('', '_blank');
+    const id = guardado && !cambios ? guardado : await guardar(undefined, true);
+    if (!id) { w?.close(); return; }
+    if (w) w.location.href = `/admin/ingresos/imprimir/?id=${id}`; else window.open(`/admin/ingresos/imprimir/?id=${id}`, '_blank');
   }
 
   // Viene de "Completar ficha" (trabajador registrado en campo)
@@ -206,10 +232,20 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
 
   const [credAbierta, setCredAbierta] = useState(false);
   const [credCodigo, setCredCodigo] = useState<string | null>(null);
-  const imprimir = () => guardado && window.open(`/admin/ingresos/imprimir/?id=${guardado}`, '_blank');
 
   return (
-    <form onSubmit={guardar} className="ingreso">
+    <form onSubmit={(e) => { guardar(e); }} className="ingreso">
+      <section className="tarjeta contratista-cuadrilla">
+        <div className={ec('contratista')} onBlur={tb('contratista')} style={{ margin: 0 }}>
+          <label>Contratista *{!inicial && <span className="muted" style={{ fontWeight: 400 }}> · queda elegido para los siguientes ingresos de la cuadrilla</span>}</label>
+          <select value={f.contratista} onChange={(e) => set('contratista', e.target.value)}>
+            <option value="">Seleccionar…</option>
+            <option value={PROPIO}>Propio / interno</option>
+            {contratistas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+        </div>
+      </section>
+
       <section className="tarjeta">
         <h3 style={{ marginTop: 0 }}>1. Carnet de identidad</h3>
         {!inicial && (
@@ -263,23 +299,15 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
       </section>
 
       <section className="tarjeta">
-        <h3 style={{ marginTop: 0 }}>2. Domicilio y contratista</h3>
+        <h3 style={{ marginTop: 0 }}>2. Domicilio <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· se puede completar después de imprimir</span></h3>
         <div className="fila">
           <div className={ec('direccion')} onBlur={tb('direccion')} style={{ flexGrow: 2 }}><label>Dirección particular *</label><input value={f.direccion} onChange={(e) => set('direccion', e.target.value)} placeholder="Calle, número, villa o sector" /></div>
           <div className={ec('comuna')} onBlur={tb('comuna')}><label>Comuna</label><input value={f.comuna} onChange={(e) => set('comuna', e.target.value)} /></div>
         </div>
-        <div className={ec('contratista')} onBlur={tb('contratista')}>
-          <label>Contratista *</label>
-          <select value={f.contratista} onChange={(e) => set('contratista', e.target.value)}>
-            <option value="">Seleccionar…</option>
-            <option value={PROPIO}>Propio / interno</option>
-            {contratistas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
-        </div>
       </section>
 
       <section className="tarjeta">
-        <h3 style={{ marginTop: 0 }}>3. Contacto de emergencia</h3>
+        <h3 style={{ marginTop: 0 }}>3. Contacto de emergencia <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· se puede completar después de imprimir</span></h3>
         <div className="fila">
           <div className={ec('contacto_nombre')} onBlur={tb('contacto_nombre')}><label>Nombre del contacto *</label><input value={f.contacto_nombre} onChange={(e) => set('contacto_nombre', e.target.value)} /></div>
           <div className={ec('contacto_parentesco')} onBlur={tb('contacto_parentesco')}>
@@ -302,12 +330,14 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
 
       <div className={`progreso-ficha ${faltan ? '' : 'completo'}`}>
         {faltan ? `Faltan ${faltan} de ${Object.keys(validos).length} campos obligatorios` : '✔ Todos los campos obligatorios están listos'}
+        {faltan > 0 && preOk && ' · ya puedes pre-registrar e imprimir'}
       </div>
       {msg && <div className={`alerta ${msg.t}`}>{msg.m}</div>}
       <div className="acciones ingreso-acciones">
         <button className="primario grande" disabled={ocupado}>{ocupado ? 'Guardando…' : guardado && !inicial ? 'Guardar cambios' : inicial ? 'Guardar cambios' : 'Guardar ingreso'}</button>
-        <button type="button" className="grande" onClick={imprimir} disabled={!guardado || cambios} title={!guardado ? 'Guarda el ingreso primero' : cambios ? 'Guarda los cambios primero' : ''}>
-          🖨️ Imprimir IRL y Reglamento Interno
+        <button type="button" className="grande" onClick={preImprimir} disabled={ocupado || !preOk}
+          title={!preOk ? 'Basta con el contratista y los datos del carnet (RUT, nombres y apellido)' : ''}>
+          🖨️ {guardado && !cambios ? 'Imprimir IRL y Reglamento Interno' : 'Pre-registrar e imprimir'}
         </button>
         <button type="button" className={`grande ${credCodigo ? '' : 'btn-cred'}`} onClick={() => setCredAbierta(true)} disabled={!guardado || cambios} title={!guardado ? 'Guarda el ingreso primero' : cambios ? 'Guarda los cambios primero' : ''}>
           🪪 {credCodigo ? `Credencial ${credCodigo}` : 'Asignar credencial de cosechero'}
@@ -325,6 +355,9 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
 }
 
 // ---------------------------------------------------------------- Listado
+/** Pre-registro: ficha impresa pero sin domicilio o contacto de emergencia */
+const incompleta = (f: Ficha) => !f.direccion || !f.contacto_nombre || !f.contacto_parentesco || !f.contacto_celular;
+
 function Listado({ contratistas, onEditar, onCompletar }: { contratistas: any[]; onEditar: (f: Ficha) => void; onCompletar: (rut: string) => void }) {
   const sinFicha = useTabla<any>('trabajadores', 'id,rut,nombres,apellido_paterno,contratista_id,estado,con_ficha', 'apellido_paterno');
   const pendientes = sinFicha.filas.filter((t) => !t.con_ficha && t.estado !== 'I');
@@ -333,6 +366,7 @@ function Listado({ contratistas, onEditar, onCompletar }: { contratistas: any[];
   const [hasta, setHasta] = useState(hoyISO());
   const [fContr, setFContr] = useState('');
   const [buscar, setBuscar] = useState('');
+  const [soloPend, setSoloPend] = useState(false);
   const [filas, setFilas] = useState<Ficha[]>([]);
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState('');
@@ -349,8 +383,9 @@ function Listado({ contratistas, onEditar, onCompletar }: { contratistas: any[];
   const visibles = useMemo(() => {
     const b = buscar.toLowerCase();
     return filas.filter((f) => (!fContr || (fContr === PROPIO ? !f.contratista_id : f.contratista_id === fContr))
-      && (!b || `${f.rut} ${f.nombre_completo}`.toLowerCase().includes(b)));
-  }, [filas, fContr, buscar]);
+      && (!b || `${f.rut} ${f.nombre_completo}`.toLowerCase().includes(b)) && (!soloPend || incompleta(f)));
+  }, [filas, fContr, buscar, soloPend]);
+  const nPend = filas.filter(incompleta).length;
 
   const nomContr = fContr === PROPIO ? 'Propio' : contratistas.find((c) => c.id === fContr)?.nombre;
   const titulo = `Ingreso de personal${nomContr ? ' - ' + nomContr : ''}`;
@@ -380,6 +415,9 @@ function Listado({ contratistas, onEditar, onCompletar }: { contratistas: any[];
           </select>
         </div>
         <div className="campo"><label>Buscar</label><input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="RUT o nombre" /></div>
+        <div className="campo" style={{ flex: '0 0 auto' }}>
+          <label className="check" style={{ marginTop: '1.5rem' }}><input type="checkbox" checked={soloPend} onChange={(e) => setSoloPend(e.target.checked)} /> Solo datos pendientes ({nPend})</label>
+        </div>
       </div>
       <div className="acciones" style={{ marginBottom: '.8rem' }}>
         <button onClick={() => exportar('xlsx')} disabled={!visibles.length || !!ocupado}>{ocupado === 'xlsx' ? 'Generando…' : 'Excel'}</button>
@@ -414,13 +452,13 @@ function Listado({ contratistas, onEditar, onCompletar }: { contratistas: any[];
               <tr key={f.id}>
                 <td>{fechaCorta(f.fecha_ingreso)}</td>
                 <td className="mono">{f.extranjero ? f.rut : formatearRut(f.rut)}</td>
-                <td>{f.nombre_completo}{f.cedula_vencimiento && f.cedula_vencimiento < hoyISO() && <> <span className="badge err">carnet vencido</span></>}</td>
+                <td>{f.nombre_completo}{incompleta(f) && <> <span className="badge av" title="Pre-registro: falta domicilio o contacto de emergencia">datos pendientes</span></>}{f.cedula_vencimiento && f.cedula_vencimiento < hoyISO() && <> <span className="badge err">carnet vencido</span></>}</td>
                 <td>{f.contratista}</td>
                 <td className="mono">{credDe.get(f.trabajador_id) ?? <span className="muted">—</span>}</td>
                 <td>{[f.direccion, f.comuna].filter(Boolean).join(', ')}</td>
                 <td>{f.contacto_nombre}{f.contacto_parentesco ? ` (${f.contacto_parentesco})` : ''}<br /><span className="muted">{celularVisible(f.contacto_celular)}</span></td>
                 <td className="acciones" style={{ justifyContent: 'flex-end' }}>
-                  <button className="chico" onClick={() => onEditar(f)}>Editar</button>
+                  <button className={`chico ${incompleta(f) ? 'primario' : ''}`} onClick={() => onEditar(f)}>{incompleta(f) ? 'Completar' : 'Editar'}</button>
                   <button className="chico" onClick={() => window.open(`/admin/ingresos/imprimir/?id=${f.trabajador_id}`, '_blank')}>🖨️ IRL y RIOHS</button>
                   <button className="chico" onClick={() => { setCredPara(f); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>🪪 {credDe.has(f.trabajador_id) ? 'Cambiar credencial' : 'Asociar credencial'}</button>
                 </td>
