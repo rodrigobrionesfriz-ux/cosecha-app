@@ -9,6 +9,7 @@ import { leerReverso } from '@/lib/mrz';
 import { celularVisible, excelIngresos, fechaCorta, Ficha, pdfIngresos } from '@/lib/ingresos';
 import CapturaQR from '@/components/CapturaQR';
 import AsignarCredencial from '@/components/AsignarCredencial';
+import ImportarIngresos from '@/components/ImportarIngresos';
 
 const PARENTESCOS = ['Madre', 'Padre', 'Cónyuge', 'Pareja', 'Hijo(a)', 'Hermano(a)', 'Abuelo(a)', 'Tío(a)', 'Amigo(a)', 'Otro'];
 const PROPIO = 'propio';
@@ -37,7 +38,7 @@ const desdeFicha = (f: Ficha): Form => ({
 });
 
 export default function Ingresos() {
-  const [vista, setVista] = useState<'nuevo' | 'listado'>('nuevo');
+  const [vista, setVista] = useState<'nuevo' | 'listado' | 'importar'>('nuevo');
   const [editar, setEditar] = useState<Ficha | null>(null);
   const [completarRut, setCompletarRut] = useState('');
   const [version, setVersion] = useState(0);
@@ -49,9 +50,11 @@ export default function Ingresos() {
       <div className="encabezado"><h1>Ingreso de personal</h1></div>
       <div className="tabs no-print">
         <button className={vista === 'nuevo' ? 'activo' : ''} onClick={() => setVista('nuevo')}>{editar ? 'Editar ingreso' : 'Nuevo ingreso'}</button>
+        <button className={vista === 'importar' ? 'activo' : ''} onClick={() => setVista('importar')}>Importar Excel</button>
         <button className={vista === 'listado' ? 'activo' : ''} onClick={() => setVista('listado')}>Listado y reportes</button>
       </div>
-      {vista === 'nuevo'
+      {vista === 'importar' ? <ImportarIngresos contratistas={contratistas} onListo={() => setVersion((v) => v + 1)} />
+        : vista === 'nuevo'
         ? <Formulario key={editar?.id ?? 'nuevo-' + version + completarRut} inicial={editar} rutInicial={completarRut} contratistas={contratistas}
             onNuevo={() => { setEditar(null); setCompletarRut(''); setVersion((v) => v + 1); }} />
         : <Listado contratistas={contratistas} onEditar={(f) => { setEditar(f); setCompletarRut(''); setVista('nuevo'); }}
@@ -105,13 +108,11 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
   const vencido = f.cedula_vencimiento && f.cedula_vencimiento < hoyISO();
 
   // Estado visual de cada campo: verde = listo, rojo = el siguiente obligatorio (o uno obligatorio que se dejó vacío)
+  // Obligatorios: contratista, RUT (validado), nombres y apellido paterno. El resto es opcional y se puede completar después.
   const validos: Record<string, boolean> = {
-    rut: rutOk, nombres: !!f.nombres.trim(), apellido_paterno: !!f.apellido_paterno.trim(), fecha_ingreso: !!f.fecha_ingreso,
-    direccion: !!f.direccion.trim(), contratista: !!f.contratista, contacto_nombre: !!f.contacto_nombre.trim(),
-    contacto_parentesco: !!f.contacto_parentesco.trim(), celular8: celOk,
+    contratista: !!f.contratista, rut: rutOk, nombres: !!f.nombres.trim(), apellido_paterno: !!f.apellido_paterno.trim(),
   };
-  // Pre-registro: con los datos del carnet + contratista ya se puede guardar e imprimir; el resto se completa después
-  const minimos = ['contratista', 'rut', 'nombres', 'apellido_paterno', 'fecha_ingreso'];
+  const minimos = Object.keys(validos);
   const preOk = minimos.every((k) => validos[k]);
   const siguiente = Object.keys(validos).find((k) => !validos[k]);
   const faltan = Object.values(validos).filter((v) => !v).length;
@@ -193,11 +194,7 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
     if (!f.contratista) return falla('Selecciona el contratista (o Propio / interno).');
     if (!rutOk) return falla('RUT inválido.');
     if (!f.nombres.trim() || !f.apellido_paterno.trim()) return falla('Faltan nombres o apellido paterno.');
-    if (!pre) {
-      if (!f.direccion.trim()) return falla('Falta la dirección particular. Si solo quieres imprimir ahora, usa «Pre-registrar e imprimir».');
-      if (!f.contacto_nombre.trim() || !f.contacto_parentesco.trim()) return falla('Falta el nombre o el parentesco del contacto.');
-      if (!celOk) return falla('El celular de contacto debe tener los 8 dígitos después del +569.');
-    } else if (f.celular8 && !celOk) return falla('El celular de contacto debe tener 8 dígitos, o déjalo vacío para completarlo después.');
+    if (f.celular8 && !celOk) return falla('El celular de contacto debe tener 8 dígitos, o déjalo vacío.');
     setOcupado(true);
     const { data, error } = await supabase.rpc('registrar_ingreso', {
       p: {
@@ -206,21 +203,20 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
         fecha_nacimiento: f.fecha_nacimiento, sexo: f.sexo, nacionalidad: f.nacionalidad, mrz_texto: f.mrz_texto, cedula_serie: f.cedula_serie, cedula_vencimiento: f.cedula_vencimiento, qr_texto: f.qr_texto,
         direccion: f.direccion, comuna: f.comuna, contratista_id: f.contratista === PROPIO ? null : f.contratista,
         contacto_nombre: f.contacto_nombre, contacto_parentesco: f.contacto_parentesco, contacto_celular: f.celular8 ? '+569' + f.celular8 : '',
-        fecha_ingreso: f.fecha_ingreso, observacion: f.observacion,
+        fecha_ingreso: f.fecha_ingreso || hoyISO(), observacion: f.observacion,
       },
     });
     setOcupado(false);
     if (error) return falla(errorAmigable(error.message));
     setGuardado(data as string); setCambios(false);
-    setMsg(faltan && pre
-      ? { t: 'aviso', m: `Pre-registro de ${f.nombres} ${f.apellido_paterno} guardado e impreso. Quedan datos por completar (domicilio y contacto): búscalo en «Listado» como «Datos pendientes».` }
-      : { t: 'ok', m: `Ingreso de ${f.nombres} ${f.apellido_paterno} guardado. Ya puedes imprimir el IRL y el acuse del Reglamento Interno.` });
+    const pendiente = !f.direccion.trim() || !f.contacto_nombre.trim() || !f.contacto_parentesco.trim() || !celOk;
+    setMsg({ t: 'ok', m: `Ingreso de ${f.nombres} ${f.apellido_paterno} guardado${pre ? ' e impreso' : ''}.${pendiente ? ' El domicilio y el contacto de emergencia se pueden completar después (aparece como «datos pendientes» en el listado).' : ''}` });
     return data as string;
   }
 
   /** Guarda lo mínimo (si hay cambios) y abre la impresión. La ventana se abre antes de guardar para que el navegador no la bloquee. */
   async function preImprimir() {
-    if (!preOk) { setMsg({ t: 'error', m: 'Para imprimir faltan: ' + minimos.filter((k) => !validos[k]).map((k) => ({ contratista: 'contratista', rut: 'RUT', nombres: 'nombres', apellido_paterno: 'apellido paterno', fecha_ingreso: 'fecha de ingreso' } as any)[k]).join(', ') + '.' }); return; }
+    if (!preOk) { setMsg({ t: 'error', m: 'Para guardar faltan: ' + minimos.filter((k) => !validos[k]).map((k) => ({ contratista: 'contratista', rut: 'RUT válido', nombres: 'nombres', apellido_paterno: 'apellido paterno' } as any)[k]).join(', ') + '.' }); return; }
     const w = window.open('', '_blank');
     const id = guardado && !cambios ? guardado : await guardar(undefined, true);
     if (!id) { w?.close(); return; }
@@ -294,29 +290,29 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
             <label>Vencimiento del carnet</label><input type="date" value={f.cedula_vencimiento} onChange={(e) => set('cedula_vencimiento', e.target.value)} />
             {vencido && <small className="txt-err">Carnet vencido</small>}
           </div>
-          <div className={ec('fecha_ingreso')} onBlur={tb('fecha_ingreso')}><label>Fecha de ingreso *</label><input type="date" value={f.fecha_ingreso} onChange={(e) => set('fecha_ingreso', e.target.value)} required /></div>
+          <div className={ec('fecha_ingreso')} onBlur={tb('fecha_ingreso')}><label>Fecha de ingreso</label><input type="date" value={f.fecha_ingreso} onChange={(e) => set('fecha_ingreso', e.target.value)} /></div>
         </div>
       </section>
 
       <section className="tarjeta">
-        <h3 style={{ marginTop: 0 }}>2. Domicilio <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· se puede completar después de imprimir</span></h3>
+        <h3 style={{ marginTop: 0 }}>2. Domicilio <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· opcional, se puede completar después</span></h3>
         <div className="fila">
-          <div className={ec('direccion')} onBlur={tb('direccion')} style={{ flexGrow: 2 }}><label>Dirección particular *</label><input value={f.direccion} onChange={(e) => set('direccion', e.target.value)} placeholder="Calle, número, villa o sector" /></div>
+          <div className={ec('direccion')} onBlur={tb('direccion')} style={{ flexGrow: 2 }}><label>Dirección particular</label><input value={f.direccion} onChange={(e) => set('direccion', e.target.value)} placeholder="Calle, número, villa o sector" /></div>
           <div className={ec('comuna')} onBlur={tb('comuna')}><label>Comuna</label><input value={f.comuna} onChange={(e) => set('comuna', e.target.value)} /></div>
         </div>
       </section>
 
       <section className="tarjeta">
-        <h3 style={{ marginTop: 0 }}>3. Contacto de emergencia <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· se puede completar después de imprimir</span></h3>
+        <h3 style={{ marginTop: 0 }}>3. Contacto de emergencia <span className="muted" style={{ fontWeight: 400, fontSize: '.85rem' }}>· opcional, se puede completar después</span></h3>
         <div className="fila">
-          <div className={ec('contacto_nombre')} onBlur={tb('contacto_nombre')}><label>Nombre del contacto *</label><input value={f.contacto_nombre} onChange={(e) => set('contacto_nombre', e.target.value)} /></div>
+          <div className={ec('contacto_nombre')} onBlur={tb('contacto_nombre')}><label>Nombre del contacto</label><input value={f.contacto_nombre} onChange={(e) => set('contacto_nombre', e.target.value)} /></div>
           <div className={ec('contacto_parentesco')} onBlur={tb('contacto_parentesco')}>
-            <label>Parentesco *</label>
+            <label>Parentesco</label>
             <input list="parentescos" value={f.contacto_parentesco} onChange={(e) => set('contacto_parentesco', e.target.value)} placeholder="Madre, cónyuge…" />
             <datalist id="parentescos">{PARENTESCOS.map((p) => <option key={p} value={p} />)}</datalist>
           </div>
           <div className={ec('celular8')} onBlur={tb('celular8')}>
-            <label>Celular de contacto *</label>
+            <label>Celular de contacto</label>
             <div className="celular">
               <span className="prefijo">+56 9</span>
               <input inputMode="numeric" maxLength={8} value={f.celular8} placeholder="12345678"
@@ -329,15 +325,14 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
       </section>
 
       <div className={`progreso-ficha ${faltan ? '' : 'completo'}`}>
-        {faltan ? `Faltan ${faltan} de ${Object.keys(validos).length} campos obligatorios` : '✔ Todos los campos obligatorios están listos'}
-        {faltan > 0 && preOk && ' · ya puedes pre-registrar e imprimir'}
+        {faltan ? `Faltan ${faltan} de ${minimos.length} campos obligatorios (contratista, RUT, nombres y apellido paterno)` : '✔ Campos obligatorios listos. El resto es opcional.'}
       </div>
       {msg && <div className={`alerta ${msg.t}`}>{msg.m}</div>}
       <div className="acciones ingreso-acciones">
-        <button className="primario grande" disabled={ocupado}>{ocupado ? 'Guardando…' : guardado && !inicial ? 'Guardar cambios' : inicial ? 'Guardar cambios' : 'Guardar ingreso'}</button>
+        <button className="primario grande" disabled={ocupado || !preOk}>{ocupado ? 'Guardando…' : guardado && !inicial ? 'Guardar cambios' : inicial ? 'Guardar cambios' : 'Guardar ingreso'}</button>
         <button type="button" className="grande" onClick={preImprimir} disabled={ocupado || !preOk}
-          title={!preOk ? 'Basta con el contratista y los datos del carnet (RUT, nombres y apellido)' : ''}>
-          🖨️ {guardado && !cambios ? 'Imprimir IRL y Reglamento Interno' : 'Pre-registrar e imprimir'}
+          title={!preOk ? 'Faltan contratista, RUT, nombres o apellido paterno' : ''}>
+          🖨️ {guardado && !cambios ? 'Imprimir IRL y Reglamento Interno' : 'Guardar e imprimir'}
         </button>
         <button type="button" className={`grande ${credCodigo ? '' : 'btn-cred'}`} onClick={() => setCredAbierta(true)} disabled={!guardado || cambios} title={!guardado ? 'Guarda el ingreso primero' : cambios ? 'Guarda los cambios primero' : ''}>
           🪪 {credCodigo ? `Credencial ${credCodigo}` : 'Asignar credencial de cosechero'}
