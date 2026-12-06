@@ -15,6 +15,13 @@ export const COLS = [
   { k: 'contratista', t: 'Contratista *', w: 30, ej: '' },
   { k: 'fecha_ingreso', t: 'Fecha de ingreso (dd-mm-aaaa)', w: 16, ej: '' },
   { k: 'fecha_nacimiento', t: 'Fecha de nacimiento (dd-mm-aaaa)', w: 16, ej: '14-02-1987' },
+  { k: 'sexo', t: 'Sexo (M/F)', w: 8, ej: 'M' },
+  { k: 'nacionalidad', t: 'Nacionalidad (CHL, BOL…)', w: 12, ej: 'CHL' },
+  { k: 'cedula_serie', t: 'N° documento cédula', w: 14, ej: '123.456.789' },
+  { k: 'fecha_emision', t: 'Fecha de emisión (dd-mm-aaaa)', w: 16, ej: '' },
+  { k: 'cedula_vencimiento', t: 'Vencimiento cédula (dd-mm-aaaa)', w: 16, ej: '' },
+  { k: 'lugar_nacimiento', t: 'Nació en', w: 14, ej: '' },
+  { k: 'visa', t: 'Visa (extranjeros)', w: 18, ej: '' },
   { k: 'direccion', t: 'Dirección particular', w: 28, ej: 'Los Aromos 123, Villa Sur' },
   { k: 'comuna', t: 'Comuna', w: 14, ej: 'Angol' },
   { k: 'contacto_nombre', t: 'Contacto de emergencia', w: 22, ej: 'María Soto' },
@@ -58,6 +65,7 @@ export async function descargarPlantilla(contratistas: string[], empresa: string
     ['La fila 2 es un ejemplo: reemplázala o bórrala.'],
     ['Fecha de ingreso: si se deja vacía, se usa la fecha del día en que se importa.'],
     ['Celular de contacto: solo los 8 dígitos después del +569.'],
+    ['Datos de la cédula (opcionales): sexo M/F, nacionalidad en código de 3 letras como en la cédula (CHL, BOL, PER, VEN…), número de documento, fechas de emisión y vencimiento, «Nació en» (chilenos) y tipo de visa (extranjeros).'],
     ['Si el RUT ya existe, se actualizan sus datos y los campos vacíos de la planilla no borran lo que ya estaba guardado.'],
   ]);
   ayuda['!cols'] = [{ wch: 110 }];
@@ -70,10 +78,15 @@ export async function descargarPlantilla(contratistas: string[], empresa: string
 
   // SheetJS no escribe validaciones: se agregan al XML de la hoja 1 (lista desplegable) y se oculta la hoja Listas
   const zip = unzipSync(new Uint8Array(datos));
-  const col = colLetra(COLS.findIndex((c) => c.k === 'contratista'));
-  const rango = `Listas!$A$2:$A$${lista.length + 1}`;
+  const letra = (k: string) => colLetra(COLS.findIndex((c) => c.k === k));
+  const lista1 = (k: string, formula: string, titulo: string, error: string) =>
+    `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="${esc(titulo)}" error="${esc(error)}" promptTitle="${esc(titulo)}" prompt="Elige de la lista" sqref="${letra(k)}2:${letra(k)}${FILAS_PLANTILLA + 1}"><formula1>${esc(formula)}</formula1></dataValidation>`;
   let xml = strFromU8(zip['xl/worksheets/sheet1.xml']);
-  const val = `<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Contratista no válido" error="Elige un contratista de la lista." promptTitle="Contratista" prompt="Elige de la lista" sqref="${col}2:${col}${FILAS_PLANTILLA + 1}"><formula1>${esc(rango)}</formula1></dataValidation></dataValidations>`;
+  const val = '<dataValidations count="3">'
+    + lista1('contratista', `Listas!$A$2:$A$${lista.length + 1}`, 'Contratista', 'Elige un contratista de la lista.')
+    + lista1('sexo', '"M,F"', 'Sexo', 'Escribe M o F.')
+    + lista1('visa', '"TEMPORARIA,PERMANENCIA DEFINITIVA,OTRA"', 'Visa', 'Elige de la lista o deja vacío.')
+    + '</dataValidations>';
   // orden exigido por Excel: sheetData, mergeCells, …, dataValidations, …, pageMargins, …, ignoredErrors
   xml = xml.includes('</mergeCells>') ? xml.replace('</mergeCells>', '</mergeCells>' + val) : xml.replace('</sheetData>', '</sheetData>' + val);
   // encabezado fijo
@@ -169,6 +182,18 @@ export async function leerPlanilla(archivo: File, contratistas: { id: string; no
     if (txt.celular && !/^\d{8}$/.test(cel)) avisos.push('Celular no válido: se omite');
     txt.celular = /^\d{8}$/.test(cel) ? cel : '';
     if (!fi && fi !== null) avisos.push('Sin fecha de ingreso: se usa la de hoy');
+    const fe = aISO(datos.fecha_emision, XLSX), fv = aISO(datos.cedula_vencimiento, XLSX);
+    if (fe === null) avisos.push('Fecha de emisión no válida: se omite');
+    if (fv === null) avisos.push('Vencimiento de cédula no válido: se omite');
+    else if (fv && fv < hoyISO()) avisos.push('Cédula vencida');
+    txt.fecha_emision = fe || ''; txt.cedula_vencimiento = fv || '';
+    const sx = norm(String(txt.sexo || ''));
+    txt.sexo = ['m', 'masculino', 'hombre'].includes(sx) ? 'M' : ['f', 'femenino', 'mujer'].includes(sx) ? 'F' : '';
+    if (sx && !txt.sexo) avisos.push('Sexo no válido (M/F): se omite');
+    const nac = norm(String(txt.nacionalidad || ''));
+    const NAC: Record<string, string> = { chilena: 'CHL', chileno: 'CHL', chile: 'CHL', boliviana: 'BOL', boliviano: 'BOL', bolivia: 'BOL', peruana: 'PER', peruano: 'PER', peru: 'PER', venezolana: 'VEN', venezolano: 'VEN', venezuela: 'VEN', colombiana: 'COL', colombiano: 'COL', colombia: 'COL', haitiana: 'HTI', haitiano: 'HTI', haiti: 'HTI', argentina: 'ARG', argentino: 'ARG', ecuatoriana: 'ECU', ecuatoriano: 'ECU', paraguaya: 'PRY', paraguayo: 'PRY' };
+    txt.nacionalidad = NAC[nac] ?? (/^[a-z]{3}$/.test(nac) ? nac.toUpperCase() : String(txt.nacionalidad || '').toUpperCase());
+    txt.cedula_serie = String(txt.cedula_serie || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); // como lo guarda la lectura del carnet: sin puntos
     salida.push({ fila, datos: txt, rut, contratista_id, fecha_ingreso: fi || hoyISO(), fecha_nacimiento: fn || '', errores, avisos });
   });
   return salida;

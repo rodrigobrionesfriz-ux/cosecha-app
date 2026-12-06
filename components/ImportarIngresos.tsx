@@ -58,6 +58,8 @@ export default function ImportarIngresos({ contratistas, onListo }: { contratist
         p: {
           rut: x.rut, extranjero: false, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: v(d.apellido_materno, prev?.apellido_materno),
           fecha_nacimiento: v(x.fecha_nacimiento, prev?.fecha_nacimiento), contratista_id: x.contratista_id,
+          sexo: d.sexo, nacionalidad: d.nacionalidad, cedula_serie: d.cedula_serie, cedula_vencimiento: d.cedula_vencimiento,
+          fecha_emision: d.fecha_emision, lugar_nacimiento: d.lugar_nacimiento, visa: d.visa,
           direccion: v(d.direccion, prev?.direccion), comuna: v(d.comuna, prev?.comuna),
           contacto_nombre: v(d.contacto_nombre, prev?.contacto_nombre), contacto_parentesco: v(d.contacto_parentesco, prev?.contacto_parentesco),
           contacto_celular: d.celular ? '+569' + d.celular : prev?.contacto_celular ?? '',
