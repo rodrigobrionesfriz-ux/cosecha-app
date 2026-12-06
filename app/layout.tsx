@@ -20,7 +20,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
+    <html lang="es" suppressHydrationWarning>
+      <head>
+        {/* aplica la paleta elegida antes de pintar, para que no parpadee */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('qsecha.tema')==='fiori'){document.documentElement.dataset.tema='fiori';document.addEventListener('DOMContentLoaded',function(){var m=document.querySelector('meta[name=theme-color]');if(m)m.setAttribute('content','#354a5f');});}}catch(e){}" }} />
+      </head>
       <body>
         <AuthProvider>{children}</AuthProvider>
         <RegistrarSW />

@@ -1,4 +1,5 @@
 'use client';
+import SelectorTema from '@/components/SelectorTema';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 
@@ -99,6 +100,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="pie">
           {perfil.nombre} <span style={{ opacity: .7 }}>· {perfil.rol}</span><br />
           <button className="chico" onClick={salir}>Cerrar sesión</button>
+          <SelectorTema />
         </div>
       </nav>
       {abierto && <div className="velo no-print" onClick={() => setAbierto(false)} />}

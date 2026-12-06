@@ -18,6 +18,10 @@
   --paja-3: #f9f4e8;        /* zonas suaves */
   --blanco: #fffcf5;        /* tarjetas y campos (blanco cálido) */
   --radio: 10px;
+  /* Semánticos: éxito y error (separados de la marca para poder cambiar de tema) */
+  --ok: var(--verde); --ok-osc: var(--verde-osc); --ok-claro: var(--verde-claro); --ok-campo: #eef6ef;
+  --err: var(--cereza); --err-claro: var(--cereza-claro); --err-campo: #fdf1f3;
+  --franja: var(--cereza);  /* línea bajo la barra superior */
   /* Paleta de gráficos (categórica, orden fijo) */
   --s1: #c2263d; /* cereza */
   --s2: #2f73c9; /* azul */
@@ -72,8 +76,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .grande { padding: 1rem 1.2rem; font-size: 1.15rem; border-radius: 12px; width: 100%; }
 
 .alerta { padding: .7rem .9rem; border-radius: 8px; margin: .6rem 0; font-size: .95rem; }
-.alerta.ok { background: var(--verde-claro); color: var(--verde-osc); }
-.alerta.error { background: var(--cereza-claro); color: var(--cereza); }
+.alerta.ok { background: var(--ok-claro); color: var(--ok-osc); }
+.alerta.error { background: var(--err-claro); color: var(--err); }
 .alerta.aviso { background: var(--ambar-claro); color: var(--ambar); }
 .alerta.info { background: var(--paja-3); color: var(--tinta); }
 
@@ -84,8 +88,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .kpi .l { color: var(--gris); font-size: .85rem; }
 
 .badge { display: inline-block; padding: .1rem .5rem; border-radius: 99px; font-size: .78rem; background: var(--paja-2); color: var(--gris); }
-.badge.ok { background: var(--verde-claro); color: var(--verde-osc); }
-.badge.err { background: var(--cereza-claro); color: var(--cereza); }
+.badge.ok { background: var(--ok-claro); color: var(--ok-osc); }
+.badge.err { background: var(--err-claro); color: var(--err); }
 .badge.av { background: var(--ambar-claro); color: var(--ambar); }
 
 /* ---------- Tablas ---------- */
@@ -128,7 +132,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
   h2 { font-size: 1.05rem; }
   .admin { display: block; }
   .admin-movil {
-    display: flex; position: sticky; top: 0; z-index: 30; background: var(--verde-osc); border-bottom: 3px solid var(--cereza); color: #fff;
+    display: flex; position: sticky; top: 0; z-index: 30; background: var(--verde-osc); border-bottom: 3px solid var(--franja); color: #fff;
     align-items: center; justify-content: space-between; padding: .55rem .9rem;
   }
   .admin-movil .marca { font-weight: 700; font-size: 1.05rem; }
@@ -173,7 +177,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 .modal { background: var(--blanco); border-radius: 12px; padding: 1.1rem; width: 100%; max-width: 560px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
 @media (max-width: 800px) { .modal-fondo { padding: .6rem; } .modal .fila > * { flex-basis: 100%; } }
 
-.btn-borrar { background: var(--cereza); border-color: var(--cereza); color: #fff; font-weight: 700; }
+.btn-borrar { background: var(--err); border-color: var(--err); color: #fff; font-weight: 700; }
 .btn-borrar:hover { background: #8a1227; }
 .btn-borrar:disabled { background: #e9c9ce; border-color: #e9c9ce; }
 
@@ -186,7 +190,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 
 /* ---------- App de terreno ---------- */
 .campo-app { max-width: 560px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; background: var(--fondo); }
-.campo-top { border-bottom: 3px solid var(--cereza); background: var(--verde-osc); color: #fff; padding: .6rem .9rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
+.campo-top { border-bottom: 3px solid var(--franja); background: var(--verde-osc); color: #fff; padding: .6rem .9rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
 .campo-top .t { font-weight: 700; }
 .campo-top .s { font-size: .78rem; opacity: .85; }
 .top-acciones { display: flex; align-items: center; gap: .5rem; flex: 0 0 auto; }
@@ -219,8 +223,8 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 
 .resultado { border-radius: 12px; padding: 1rem; margin: .8rem 0; text-align: center; }
 .resultado .nombre { font-size: 1.35rem; font-weight: 700; }
-.resultado.ok { background: var(--verde-claro); color: var(--verde-osc); }
-.resultado.err { background: var(--cereza-claro); color: var(--cereza); }
+.resultado.ok { background: var(--ok-claro); color: var(--ok-osc); }
+.resultado.err { background: var(--err-claro); color: var(--err); }
 .resultado.av { background: var(--ambar-claro); color: var(--ambar); }
 .contador { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin: .8rem 0 1rem; }
 .contador button { width: 88px; height: 88px; border-radius: 50%; font-size: 2.6rem; font-weight: 700; line-height: 1; padding: 0; background: var(--blanco); border: 2px solid var(--cereza); color: var(--cereza); flex: 0 0 auto; }
@@ -342,7 +346,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 .foto img { width: 100%; height: 100%; object-fit: cover; }
 .foto button { position: absolute; top: 2px; right: 2px; padding: 0 .35rem; }
 .foto.agregar { display: grid; place-items: center; cursor: pointer; color: var(--gris); font-size: .85rem; }
-.alerta-fila { border-color: var(--cereza) !important; background: var(--cereza-claro) !important; }
+.alerta-fila { border-color: var(--err) !important; background: var(--err-claro) !important; }
 .pasos { display: flex; gap: .3rem; margin-bottom: .6rem; font-size: .8rem; }
 .pasos span { flex: 1; text-align: center; padding: .35rem .2rem; border-radius: 6px; background: var(--paja-2); color: var(--gris); }
 .pasos .hecho { background: var(--verde-claro); color: var(--verde-osc); }
@@ -370,7 +374,7 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 @media (max-width: 800px) { .kpis-pago { grid-template-columns: 1fr 1fr; } .kpis-pago .kpi-total { grid-column: 1 / -1; } }
 
 /* ---------- Ingreso de personal ---------- */
-.txt-err { color: var(--cereza); font-size: .82rem; }
+.txt-err { color: var(--err); font-size: .82rem; }
 .celular { display: flex; align-items: stretch; }
 .celular .prefijo { display: flex; align-items: center; padding: 0 .7rem; background: var(--paja-2); border: 1px solid var(--borde); border-right: 0; border-radius: 8px 0 0 8px; font-weight: 600; white-space: nowrap; }
 .celular input { border-radius: 0 8px 8px 0; letter-spacing: .08em; }
@@ -392,17 +396,17 @@ tfoot td { font-weight: 700; background: var(--paja-3); }
 
 /* Estado de campos en el ingreso: verde listo, rojo siguiente */
 .ingreso .campo input, .ingreso .campo select, .ingreso .celular .prefijo { transition: border-color .2s, background-color .2s, box-shadow .2s; }
-.ingreso .campo.est-ok input, .ingreso .campo.est-ok select { border-color: var(--verde); background: #eef6ef; }
-.ingreso .campo.est-ok .celular .prefijo { border-color: var(--verde); background: #dcecdf; }
-.ingreso .campo.est-ok > label { color: var(--verde-osc); }
-.ingreso .campo.est-ok > label::after { content: ' ✔'; color: var(--verde); }
-.ingreso .campo.est-falta input, .ingreso .campo.est-falta select { border-color: var(--cereza); background: #fdf1f3; }
-.ingreso .campo.est-falta .celular .prefijo { border-color: var(--cereza); }
-.ingreso .campo.est-falta > label { color: var(--cereza); }
+.ingreso .campo.est-ok input, .ingreso .campo.est-ok select { border-color: var(--ok); background: var(--ok-campo); }
+.ingreso .campo.est-ok .celular .prefijo { border-color: var(--ok); background: var(--ok-claro); }
+.ingreso .campo.est-ok > label { color: var(--ok-osc); }
+.ingreso .campo.est-ok > label::after { content: ' ✔'; color: var(--ok); }
+.ingreso .campo.est-falta input, .ingreso .campo.est-falta select { border-color: var(--err); background: var(--err-campo); }
+.ingreso .campo.est-falta .celular .prefijo { border-color: var(--err); }
+.ingreso .campo.est-falta > label { color: var(--err); }
 .ingreso .campo.est-sig input, .ingreso .campo.est-sig select { box-shadow: 0 0 0 3px rgba(160, 30, 50, .15); }
 .ingreso .campo.est-sig > label::after { content: '  ← siguiente'; font-weight: 600; font-size: .8rem; }
-.progreso-ficha { margin: .4rem 0 .6rem; font-size: .92rem; font-weight: 600; color: var(--cereza); }
-.progreso-ficha.completo { color: var(--verde); }
+.progreso-ficha { margin: .4rem 0 .6rem; font-size: .92rem; font-weight: 600; color: var(--err); }
+.progreso-ficha.completo { color: var(--ok); }
 
 /* ---------- Asignar credencial desde el panel ---------- */
 .ingreso-acciones { flex-direction: column; align-items: stretch; max-width: 460px; }
@@ -488,3 +492,39 @@ tr.fila-total td { background: var(--paja-2); }
   .dashboard .kpi, .dashboard .tarjeta, .dashboard .kpi .v { transition: none; }
   .dashboard .kpi:hover, .dashboard .kpi:hover .v { transform: none; }
 }
+
+/* ===================== Tema SAP Fiori (Quartz Light) =====================
+   Se activa con <html data-tema="fiori">. Solo cambia variables y pocos detalles de forma. */
+html[data-tema="fiori"] {
+  --cereza: #0a6ed1; --cereza-osc: #0854a0; --cereza-claro: #e5f0fa;
+  --verde: #0a6ed1; --verde-osc: #354a5f; --verde-claro: #e5f0fa;
+  --trigo: #e9730c; --ambar: #b44f00; --ambar-claro: #fef7f1;
+  --tinta: #32363a; --gris: #6a6d70; --borde: #d9d9d9; --fondo: #f7f7f7;
+  --paja-2: #f2f2f2; --paja-3: #fafafa; --blanco: #ffffff; --radio: 8px;
+  --ok: #107e3e; --ok-osc: #0d6733; --ok-claro: #f1fdf6; --ok-campo: #f1fdf6;
+  --err: #bb0000; --err-claro: #ffebeb; --err-campo: #fff5f5;
+  --franja: #354a5f;
+  /* paleta de gráficos estilo Fiori, manteniendo el sentido de cada color */
+  --s1: #e34352; --s2: #5899da; --s3: #f0ab00; --s4: #19a979;
+  --s5: #945ecf; --s6: #13a4b4; --s7: #e8743b; --s8: #bf399e;
+}
+html[data-tema="fiori"] body { font-family: '72', 'Segoe UI', Arial, system-ui, sans-serif; }
+html[data-tema="fiori"] input, html[data-tema="fiori"] select, html[data-tema="fiori"] textarea { border-color: #89919a; border-radius: 4px; }
+html[data-tema="fiori"] input:focus, html[data-tema="fiori"] select:focus, html[data-tema="fiori"] textarea:focus { outline: 2px dotted #0a6ed1; outline-offset: -2px; }
+html[data-tema="fiori"] button, html[data-tema="fiori"] .btn { border-radius: 4px; }
+html[data-tema="fiori"] .tarjeta, html[data-tema="fiori"] .kpi { border-color: #e5e5e5; box-shadow: 0 0 0 1px rgba(0,0,0,.04), 0 2px 4px rgba(0,0,0,.08); }
+html[data-tema="fiori"] .admin nav a.activo { box-shadow: inset 3px 0 0 #91c8f6; }
+html[data-tema="fiori"] .admin nav a, html[data-tema="fiori"] .admin nav .grupo-menu { color: #ffffff; }
+html[data-tema="fiori"] .btn-borrar:hover { background: #a20000; }
+html[data-tema="fiori"] .btn-capturar:active { background: #d1e8ff; }
+
+/* Selector de tema (pie del menú) */
+.selector-tema { margin-top: .6rem; }
+.selector-tema label { color: inherit; opacity: .85; font-size: .75rem; }
+.selector-tema select { padding: .3rem .4rem; font-size: .8rem; background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.3); }
+.selector-tema select option { color: #222; }
+/* Fiori: mensajes con borde de color, como los MessageStrip */
+html[data-tema="fiori"] .alerta.ok { border: 1px solid #107e3e; }
+html[data-tema="fiori"] .alerta.error { border: 1px solid #bb0000; }
+html[data-tema="fiori"] .alerta.aviso { border: 1px solid #e9730c; }
+html[data-tema="fiori"] .alerta.info { border: 1px solid #0a6ed1; background: #f5faff; }
