@@ -23,11 +23,12 @@ function datosEmpresa(e?: Empresa | null) {
 export type Tipo = 'nuevo' | 'transferido' | 'ausencia';
 
 /** Las dos hojas carta (IRL y acuse del Reglamento) con los datos del trabajador */
-export function HojasIRL({ f, tipo, cargo, llenarRiohs, empresa }: { f: Ficha; tipo: Tipo; cargo: string; llenarRiohs: boolean; empresa?: Empresa | null }) {
+export function HojasIRL({ f, tipo, cargo, llenarRiohs, empresa, fecha }: { f: Ficha; tipo: Tipo; cargo: string; llenarRiohs: boolean; empresa?: Empresa | null; fecha?: string }) {
   const E = datosEmpresa(empresa);
   const nombre = f.nombre_completo.toUpperCase();
   const rut = f.extranjero ? f.rut : formatearRut(f.rut);
-  const [a, m, d] = (f.fecha_ingreso || '').split('-');
+  // fecha de firma del acuse: la elegida al imprimir (por ejemplo, mañana) o, si no, la de ingreso
+  const [a, m, d] = (fecha || f.fecha_ingreso || '').split('-');
   const marca = (t: Tipo) => (tipo === t ? 'x' : '');
   return (
     <>

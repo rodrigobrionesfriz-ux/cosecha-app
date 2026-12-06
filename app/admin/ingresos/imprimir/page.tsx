@@ -4,6 +4,9 @@ import { cargarTabla } from '@/lib/datos';
 import { Ficha } from '@/lib/ingresos';
 import { HojasIRL, CSS, Tipo } from '@/components/HojasIRL';
 import { useAuth } from '@/lib/auth';
+import { hoyISO } from '@/lib/util';
+
+const masDias = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 
 export default function ImprimirIRL() {
@@ -13,6 +16,7 @@ export default function ImprimirIRL() {
   const [tipo, setTipo] = useState<Tipo>('nuevo');
   const [cargo, setCargo] = useState('Trabajador agrícola – Cosecha');
   const [llenarRiohs, setLlenarRiohs] = useState(true);
+  const [fechaFirma, setFechaFirma] = useState('');
   const [escala, setEscala] = useState(1);
   const caja = useRef<HTMLDivElement>(null);
   const [enviando, setEnviando] = useState('');
@@ -54,7 +58,7 @@ export default function ImprimirIRL() {
     const id = new URLSearchParams(location.search).get('id');
     if (!id) { setError('Falta el trabajador.'); return; }
     cargarTabla<Ficha>('v_fichas_ingreso', '*', (q) => q.eq('trabajador_id', id))
-      .then(([fi]) => (fi ? setF(fi) : setError('Este trabajador no tiene ficha de ingreso.')))
+      .then(([fi]) => { if (fi) { setF(fi); setFechaFirma(fi.fecha_ingreso || hoyISO()); } else setError('Este trabajador no tiene ficha de ingreso.'); })
       .catch((e) => setError(e.message));
   }, []);
 
@@ -83,6 +87,16 @@ export default function ImprimirIRL() {
           </div>
           <div className="campo"><label>Cargo</label><input value={cargo} onChange={(e) => setCargo(e.target.value)} /></div>
         </div>
+        <div className="fila" style={{ alignItems: 'flex-end' }}>
+          <div className="campo" style={{ flex: '0 1 200px' }}>
+            <label>Fecha de firma del acuse</label>
+            <input type="date" value={fechaFirma} onChange={(e) => setFechaFirma(e.target.value)} disabled={!llenarRiohs} />
+          </div>
+          <div className="campo acciones" style={{ flex: '0 0 auto' }}>
+            <button type="button" className="chico" disabled={!llenarRiohs} onClick={() => setFechaFirma(hoyISO())}>Hoy</button>
+            <button type="button" className="chico" disabled={!llenarRiohs} onClick={() => setFechaFirma(masDias(hoyISO(), 1))}>Mañana</button>
+          </div>
+        </div>
         <label className="check"><input type="checkbox" checked={llenarRiohs} onChange={(e) => setLlenarRiohs(e.target.checked)} /> Completar nombre, RUT y fecha en el acuse del Reglamento (si no, el trabajador los escribe a mano)</label>
         <div className="acciones" style={{ marginTop: '.6rem' }}>
           <button className="primario" onClick={() => window.print()}>🖨️ Imprimir IRL y Reglamento</button>
@@ -94,7 +108,7 @@ export default function ImprimirIRL() {
 
       <div className="irl-hojas" ref={caja}>
         <div style={{ zoom: escala } as any}>
-          <HojasIRL f={f} tipo={tipo} cargo={cargo} llenarRiohs={llenarRiohs} empresa={perfil?.empresa} />
+          <HojasIRL f={f} tipo={tipo} cargo={cargo} llenarRiohs={llenarRiohs} empresa={perfil?.empresa} fecha={fechaFirma} />
         </div>
       </div>
     </div>
