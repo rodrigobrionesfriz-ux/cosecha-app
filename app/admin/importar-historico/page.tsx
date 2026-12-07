@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { cargarTabla } from '@/lib/datos';
 import { fechaCL, num } from '@/lib/util';
-import { empiezaCon, FilaHist, igual, leerExportHubcrop, Lectura, separarApellidos } from '@/lib/importarHistorico';
+import { empiezaCon, FilaHist, igual, leerContratistasHubcrop, leerExportHubcrop, Lectura, LecturaContratistas, separarApellidos } from '@/lib/importarHistorico';
 
 const CREAR = '__crear__';
 const BLOQUE = 2000;
@@ -27,6 +27,11 @@ export default function ImportarHistorico() {
   const [mapContratista, setMapContratista] = useState<Record<string, string>>({});
   // Contratista: se toma de la ficha del trabajador; la elección por cuadrilla solo aplica a quienes no lo tienen
   const [usarFicha, setUsarFicha] = useState(true);
+  // Segundo archivo opcional: "Producción por trabajador" de HubCrop, que trae el contratista de cada trabajador
+  const [archivoC, setArchivoC] = useState<File | null>(null);
+  const [lectC, setLectC] = useState<LecturaContratistas | null>(null);
+  const [mapContrArch, setMapContrArch] = useState<Record<string, string>>({});
+  const [actualizarFichas, setActualizarFichas] = useState(true);
   const [progreso, setProgreso] = useState<{ etapa: string; hechas: number; total: number } | null>(null);
   const [resultado, setResultado] = useState<{ insertadas: number; total: number } | null>(null);
   const [historial, setHistorial] = useState<any[]>([]);
@@ -79,34 +84,55 @@ export default function ImportarHistorico() {
 
   const contrFicha = useMemo(() => new Map<string, string>((m?.trabajadores || []).filter((t) => t.contratista_id).map((t) => [t.rut, t.contratista_id])), [m]);
   const existeRut = useMemo(() => new Set<string>((m?.trabajadores || []).map((t) => t.rut)), [m]);
-  const contratistaDe = (f: FilaHist) => (usarFicha ? contrFicha.get(f.rut) : undefined) || (f.cuadrilla && mapContratista[f.cuadrilla]) || null;
+  const nombreArch = (f: FilaHist) => lectC ? (lectC.porRutFecha.get(`${f.rut}|${f.fecha}`) ?? lectC.porRut.get(f.rut)) : undefined;
+  const contratistaDe = (f: FilaHist, mapaArch = mapContrArch) => {
+    const na = nombreArch(f);
+    if (na && mapaArch[na]) return mapaArch[na];
+    return (usarFicha ? contrFicha.get(f.rut) : undefined) || (f.cuadrilla && mapContratista[f.cuadrilla]) || null;
+  };
 
   // Resumen de cómo queda el contratista de cada registro
   const porContratista = useMemo(() => {
     const r = new Map<string, { origen: string; ruts: Set<string>; filas: number }>();
     for (const f of lect?.filas || []) {
       const ficha = usarFicha ? contrFicha.get(f.rut) : undefined;
+      const na = nombreArch(f);
       const id = contratistaDe(f) ?? '';
-      const origen = ficha ? 'Ficha del trabajador' : !existeRut.has(f.rut) ? 'Trabajador nuevo · por cuadrilla' : 'Ficha sin contratista · por cuadrilla';
+      const origen = na && mapContrArch[na] ? (mapContrArch[na] === CREAR ? `Archivo de contratistas (se crea «${na}»)` : 'Archivo de contratistas') : ficha ? 'Ficha del trabajador' : !existeRut.has(f.rut) ? 'Trabajador nuevo · por cuadrilla' : 'Ficha sin contratista · por cuadrilla';
       const k = `${id}|${origen}`;
       let x = r.get(k);
       if (!x) { x = { origen, ruts: new Set(), filas: 0 }; r.set(k, x); }
       x.ruts.add(f.rut); x.filas++;
     }
-    const nombre = (id: string) => m?.contratistas.find((c) => c.id === id)?.nombre ?? 'Directo (propios)';
+    const nombre = (id: string) => id === CREAR ? 'Nuevo contratista' : m?.contratistas.find((c) => c.id === id)?.nombre ?? 'Directo (propios)';
     return [...r.entries()].map(([k, x]) => ({ contratista: nombre(k.split('|')[0]), ...x })).sort((a, b) => a.contratista.localeCompare(b.contratista));
-  }, [lect, m, usarFicha, contrFicha, existeRut, mapContratista]);
+  }, [lect, m, usarFicha, contrFicha, existeRut, mapContratista, lectC, mapContrArch]);
+
+  // Cuadre de cajas por trabajador y día entre los dos archivos
+  const descuadres = useMemo(() => {
+    if (!lect || !lectC || !lectC.cajas.size) return null;
+    const a = new Map<string, number>();
+    for (const f of lect.filas) a.set(`${f.rut}|${f.fecha}`, (a.get(`${f.rut}|${f.fecha}`) ?? 0) + f.cantidad);
+    const fechas = new Set(lect.filas.map((f) => f.fecha));
+    const claves = new Set([...a.keys(), ...[...lectC.cajas.keys()].filter((k) => fechas.has(k.split('|')[1]))]);
+    const d = [...claves].filter((k) => (a.get(k) ?? 0) !== (lectC.cajas.get(k) ?? 0))
+      .map((k) => ({ rut: k.split('|')[0], fecha: k.split('|')[1], prod: a.get(k) ?? 0, trab: lectC.cajas.get(k) ?? 0 }));
+    return { d, total: claves.size };
+  }, [lect, lectC]);
+
+  const sinArchivo = useMemo(() => lectC ? new Set((lect?.filas || []).filter((f) => !nombreArch(f)).map((f) => f.rut)) : new Set<string>(), [lect, lectC]);
 
   // Cuadrillas que tienen trabajadores sin contratista en su ficha (solo ahí sirve elegir)
   const cuadSinFicha = useMemo(() => {
     const s = new Map<string, Set<string>>();
     for (const f of lect?.filas || []) {
-      if (!f.cuadrilla || (usarFicha && contrFicha.has(f.rut))) continue;
+      const na = nombreArch(f);
+      if (!f.cuadrilla || (na && mapContrArch[na]) || (usarFicha && contrFicha.has(f.rut))) continue;
       if (!s.has(f.cuadrilla)) s.set(f.cuadrilla, new Set());
       s.get(f.cuadrilla)!.add(f.rut);
     }
     return s;
-  }, [lect, usarFicha, contrFicha]);
+  }, [lect, usarFicha, contrFicha, lectC, mapContrArch]);
 
   // Propuesta automática de equivalencias
   useEffect(() => {
@@ -141,6 +167,18 @@ export default function ImportarHistorico() {
     setMapCuartel(c);
   }, [lect, m, unicos, mapHuerto]);
 
+  useEffect(() => {
+    if (!lectC || !m) return;
+    const c: Record<string, string> = {};
+    for (const x of lectC.nombres) c[x] = m.contratistas.find((y) => igual(y.nombre, x))?.id ?? CREAR;
+    setMapContrArch(c);
+  }, [lectC, m]);
+
+  async function leerC(f: File) {
+    setArchivoC(f); setLectC(null); setError(''); setResultado(null);
+    try { setLectC(await leerContratistasHubcrop(f)); } catch (e: any) { setError(e.message); setArchivoC(null); }
+  }
+
   async function leer(f: File) {
     setArchivo(f); setLect(null); setError(''); setResultado(null); setLeyendo(true);
     try { setLect(await leerExportHubcrop(f)); } catch (e: any) { setError(e.message); } finally { setLeyendo(false); }
@@ -150,6 +188,7 @@ export default function ImportarHistorico() {
     ...unicos.huertos.filter((x) => !mapHuerto[x]).map((x) => `huerto «${x}»`),
     ...unicos.cuarteles.filter((x) => !mapCuartel[x]).map((x) => `cuartel «${x.split('|').slice(1).join(' · ')}»`),
     ...unicos.envases.filter((x) => !mapEnvase[x]).map((x) => `envase «${x}»`),
+    ...(lectC?.nombres || []).filter((x) => !mapContrArch[x]).map((x) => `contratista «${x}»`),
   ];
 
   async function importar() {
@@ -166,6 +205,15 @@ export default function ImportarHistorico() {
         if (error) throw new Error(`Cuadrilla ${nombre}: ${error.message}`);
         cuad[nombre] = data.id;
       }
+      // 1b. Contratistas nuevos del archivo de contratistas
+      const contrArch = { ...mapContrArch };
+      for (const [nombre, v] of Object.entries(contrArch)) {
+        if (v !== CREAR) continue;
+        const { data, error } = await supabase.from('contratistas').insert({ empresa_id: perfil!.empresa_id, nombre }).select('id').single();
+        if (error) throw new Error(`Contratista ${nombre}: ${error.message}`);
+        contrArch[nombre] = data.id;
+      }
+      const contrArchDe = (f: FilaHist) => { const na = nombreArch(f); return na ? contrArch[na] || null : null; };
       // 2. Cuarteles nuevos
       const cuar = { ...mapCuartel };
       for (const [k, v] of Object.entries(cuar)) {
@@ -196,13 +244,32 @@ export default function ImportarHistorico() {
       for (const f of lect.filas) {
         if (existentes.has(f.rut) || nuevos.has(f.rut)) continue;
         const [pat, mat] = separarApellidos(f.apellidos);
-        nuevos.set(f.rut, { empresa_id: perfil!.empresa_id, rut: f.rut, nombres: f.nombres || '(sin nombre)', apellido_paterno: pat || null, apellido_materno: mat || null });
+        nuevos.set(f.rut, { empresa_id: perfil!.empresa_id, rut: f.rut, nombres: f.nombres || '(sin nombre)', apellido_paterno: pat || null, apellido_materno: mat || null, contratista_id: contrArchDe(f) });
       }
       const lista = [...nuevos.values()];
       for (let i = 0; i < lista.length; i += 500) {
         setProgreso({ etapa: 'Creando trabajadores', hechas: i, total: lista.length });
         const { error } = await supabase.from('trabajadores').upsert(lista.slice(i, i + 500), { onConflict: 'empresa_id,rut', ignoreDuplicates: true });
         if (error) throw new Error(`Trabajadores: ${error.message}`);
+      }
+      // 3b. Actualizar el contratista en la ficha de los trabajadores existentes según el archivo de contratistas (el día más reciente)
+      if (lectC && actualizarFichas) {
+        const ultimo = new Map<string, FilaHist>();
+        for (const f of lect.filas) { const u = ultimo.get(f.rut); if (!u || f.fecha >= u.fecha) ultimo.set(f.rut, f); }
+        const porContr = new Map<string, string[]>();
+        for (const [rut, f] of ultimo) {
+          const c = contrArchDe(f);
+          if (!c || !existentes.has(rut) || contrFicha.get(rut) === c) continue;
+          if (!porContr.has(c)) porContr.set(c, []);
+          porContr.get(c)!.push(existentes.get(rut));
+        }
+        for (const [c, ids] of porContr) {
+          setProgreso({ etapa: 'Actualizando contratista en fichas', hechas: 0, total: ids.length });
+          for (let i = 0; i < ids.length; i += 200) {
+            const { error } = await supabase.from('trabajadores').update({ contratista_id: c }).in('id', ids.slice(i, i + 200));
+            if (error) throw new Error(`Contratista en fichas: ${error.message}`);
+          }
+        }
       }
       const trab = new Map((await cargarTabla<any>('trabajadores', 'id,rut')).map((t) => [t.rut, t.id]));
 
@@ -217,7 +284,7 @@ export default function ImportarHistorico() {
       const filas = lect.filas.map((f) => ({
         ref: f.ref, cuartel_id: cuar[`${f.huerto}|${f.cuartel}|${f.variedad}`], envase_id: mapEnvase[f.envase],
         calidad_id: mapCalidad[f.calidad] || null, cuadrilla_id: f.cuadrilla ? cuad[f.cuadrilla] : null,
-        contratista_id: contratistaDe(f), trabajador_id: trab.get(f.rut),
+        contratista_id: contrArchDe(f) ?? contratistaDe(f, {}), trabajador_id: trab.get(f.rut),
         fecha: f.fecha, hora: f.hora, cantidad: f.cantidad, kilos: Math.round(f.kilos * 100) / 100, lote: f.lote, lat: f.lat, lng: f.lng,
       }));
       let insertadas = 0;
@@ -267,6 +334,11 @@ export default function ImportarHistorico() {
         <div className="campo">
           <label>Archivo Excel</label>
           <input type="file" accept=".xlsx,.xls" disabled={!!progreso} onChange={(e) => e.target.files?.[0] && leer(e.target.files[0])} />
+        </div>
+        <div className="campo">
+          <label>Contratistas (opcional): export «Producción por trabajador» de HubCrop</label>
+          <input type="file" accept=".xlsx,.xls" disabled={!!progreso} onChange={(e) => e.target.files?.[0] && leerC(e.target.files[0])} />
+          {lectC && <div className="muted" style={{ fontSize: '.85rem' }}>{archivoC?.name}: {num(lectC.porRut.size)} trabajadores, {lectC.nombres.length} contratistas ({lectC.nombres.join(', ')}).</div>}
         </div>
         {leyendo && <p className="muted">Leyendo el archivo… (puede tardar unos segundos)</p>}
       </section>
@@ -330,6 +402,27 @@ export default function ImportarHistorico() {
               </table>
             </div>
             <h3>Contratista de cada registro</h3>
+            {lectC && (
+              <>
+                <p className="muted" style={{ marginTop: 0 }}>Manda el archivo de contratistas; la ficha y la cuadrilla solo se usan para quienes no aparecen en él.</p>
+                <div className="tabla-wrap">
+                  <table>
+                    <thead><tr><th>Contratista en el archivo</th><th>En el sistema</th></tr></thead>
+                    <tbody>
+                      {lectC.nombres.map((x) => <tr key={'ca' + x}><td><b>{x}</b></td><td>{sel(mapContrArch[x] ?? '', (v) => setMapContrArch({ ...mapContrArch, [x]: v }), m.contratistas, x)}</td></tr>)}
+                    </tbody>
+                  </table>
+                </div>
+                <label style={{ display: 'flex', gap: '.5rem', alignItems: 'center', margin: '.5rem 0' }}>
+                  <input type="checkbox" checked={actualizarFichas} onChange={(e) => setActualizarFichas(e.target.checked)} />
+                  Actualizar el contratista en la ficha de los trabajadores según este archivo (así la app de terreno y las próximas importaciones lo reconocen)
+                </label>
+                {sinArchivo.size > 0 && <div className="alerta aviso">{num(sinArchivo.size)} trabajadores de la producción no están en el archivo de contratistas.</div>}
+                {descuadres && (descuadres.d.length === 0
+                  ? <div className="alerta ok">Las cajas cuadran entre los dos archivos para los {num(descuadres.total)} trabajadores-día.</div>
+                  : <div className="alerta aviso">Cajas que no cuadran entre los archivos ({num(descuadres.d.length)}): {descuadres.d.slice(0, 8).map((x) => `${x.rut} ${fechaCL(x.fecha)}: ${x.prod} vs ${x.trab}`).join('; ')}{descuadres.d.length > 8 ? '…' : ''}</div>)}
+              </>
+            )}
             <label style={{ display: 'flex', gap: '.5rem', alignItems: 'center', marginBottom: '.5rem' }}>
               <input type="checkbox" checked={usarFicha} onChange={(e) => setUsarFicha(e.target.checked)} />
               Tomar el contratista de la ficha de cada trabajador (recomendado: en HubCrop un mismo trabajador pasa por varias cuadrillas)

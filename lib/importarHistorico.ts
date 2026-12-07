@@ -100,3 +100,44 @@ export function separarApellidos(a: string): [string, string] {
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 export const igual = (a: string, b: string) => norm(a) === norm(b);
 export const empiezaCon = (a: string, b: string) => norm(a).startsWith(norm(b));
+
+/** Export "Producción por trabajador" de HubCrop: trae el contratista de cada trabajador por día */
+export type LecturaContratistas = {
+  porRutFecha: Map<string, string>;   // `${rut}|${fecha}` → nombre del contratista en el archivo
+  porRut: Map<string, string>;        // último contratista visto para el RUT
+  cajas: Map<string, number>;         // `${rut}|${fecha}` → cajas según este archivo (para cuadrar)
+  nombres: string[];
+  filas: number;
+};
+
+export async function leerContratistasHubcrop(archivo: File): Promise<LecturaContratistas> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(await archivo.arrayBuffer(), { type: 'array', cellDates: true });
+  for (const nombreHoja of wb.SheetNames) {
+    const filas: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[nombreHoja], { header: 1, defval: '', raw: true });
+    const iEnc = filas.findIndex((f) => f.some((c) => String(c).trim() === 'Contratista') && f.some((c) => String(c).trim() === 'RUT'));
+    if (iEnc < 0) continue;
+    const enc = filas[iEnc].map((c) => String(c).trim());
+    const col = (n: string) => enc.indexOf(n);
+    const [cC, cR, cF, cK] = [col('Contratista'), col('RUT'), col('Fecha'), col('Cajas')];
+    const out: LecturaContratistas = { porRutFecha: new Map(), porRut: new Map(), cajas: new Map(), nombres: [], filas: 0 };
+    const nombres = new Set<string>();
+    for (const f of filas.slice(iEnc + 1)) {
+      const contr = String(f[cC] ?? '').trim();
+      const rutLimpio = limpiarRut(String(f[cR] ?? ''));
+      if (!contr || rutLimpio.length < 2) continue;
+      const rut = normalizarRut(rutLimpio);
+      const fecha = cF >= 0 ? aFecha(f[cF]) : '';
+      out.porRut.set(rut, contr);
+      if (fecha) {
+        out.porRutFecha.set(`${rut}|${fecha}`, contr);
+        if (cK >= 0) out.cajas.set(`${rut}|${fecha}`, (out.cajas.get(`${rut}|${fecha}`) ?? 0) + numero(f[cK]));
+      }
+      nombres.add(contr); out.filas++;
+    }
+    if (!out.filas) throw new Error('El archivo no tiene trabajadores con contratista.');
+    out.nombres = [...nombres].sort();
+    return out;
+  }
+  throw new Error('No encontré columnas «Contratista» y «RUT». Usa el export "Producción por trabajador" de HubCrop.');
+}
