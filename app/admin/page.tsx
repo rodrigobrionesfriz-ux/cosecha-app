@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { fechaCL, formatearRut, hoyISO, horaCorta, num } from '@/lib/util';
 import { useAuth } from '@/lib/auth';
 import type { DatosGerencia, Grafico } from '@/lib/reporteGerencia';
-import { asignarColores, BarrasH, Columnas, ColumnasApiladas, Leyenda, Lineas, PALETA, Punto, TablaPuntos, TarjetaGrafico } from '@/components/Graficos';
+import { asignarColores, BarrasH, Columnas, IndicadorPorGrupo, ColumnasApiladas, Leyenda, Lineas, PALETA, Punto, TablaPuntos, TarjetaGrafico } from '@/components/Graficos';
 
 type Vista = 'Diario' | 'Temporada';
 
@@ -246,6 +246,12 @@ export default function Dashboard() {
   const colCuadrilla = asignarColores([...r.porCuadrilla.map((a) => a.clave), ...porCuadrillaBins.map((a) => a.clave)], 1);
   // El cuartel toma el color de su variedad (la clave es huerto|cuartel|variedad)
   const colCuartel: Record<string, string> = Object.fromEntries(pCuartel.map((p) => [p.clave, colVariedad[p.clave.split('|')[2] || 'Sin variedad'] ?? PALETA[0]]));
+  // Kg y totes por trabajador (por jornada), general y por contratista
+  const colR = (id: string, nombre: string) => (id === '__propio' ? colContr['Propio'] : colContr[nombre]) ?? 'var(--s6)';
+  const rendC = r.rendContr.filter((c) => c.jornadas);
+  const pKgTrab: Punto[] = rendC.map((c) => ({ clave: c.id, etiqueta: c.nombre, valor: c.kilos / c.jornadas, detalle: `${num(c.kilos)} kg en ${num(c.jornadas)} jornada(s)`, color: colR(c.id, c.nombre) }));
+  const pTotesTrab: Punto[] = rendC.map((c) => ({ clave: c.id, etiqueta: c.nombre, valor: c.envases / c.jornadas, detalle: `${num(c.envases)} envases en ${num(c.jornadas)} jornada(s)`, color: colR(c.id, c.nombre) }));
+  const totesTrab = r.jornadas ? r.envases / r.jornadas : 0;
   const pTopHora: Punto[] = r.topHora.map((t) => ({ clave: t.id, etiqueta: t.nombre, valor: Math.round(t.kilos / t.horas), detalle: `${t.contratista} · ${num(t.kilos)} kg en ${num(t.horas, 1)} h`, color: colContr[t.contratista] }));
   const pTopDia: Punto[] = r.topDia.map((t) => ({ clave: t.id, etiqueta: t.nombre, valor: Math.round(t.kilos / t.dias), detalle: `${t.contratista} · ${num(t.kilos)} kg en ${t.dias} día(s)`, color: colContr[t.contratista] }));
   const leyTop = (l: { contratista: string }[]) => [...new Set(l.map((t) => t.contratista))].sort().map((c) => ({ nombre: c, color: colContr[c] }));
@@ -315,13 +321,12 @@ export default function Dashboard() {
       const tendencia: Grafico = diario
         ? { tipo: 'columnas', titulo: 'Kilos por hora', sub: 'Kilos estimados entregados en cada hora del día', unidad: 'kg', datos: pg(pHoraKg), color: 'var(--s4)' }
         : { tipo: 'columnas', titulo: 'Kilos por día', sub: 'Avance diario del período', unidad: 'kg', datos: pg(pDia), color: 'var(--s4)' };
-      const colR = (id: string) => (id === '__propio' ? colContr['Propio'] : colContr[r.rendContr.find((c) => c.id === id)?.nombre ?? '']) ?? 'var(--s6)';
       const pagina2: Grafico[] = [
         { tipo: 'apiladas', titulo: 'Trabajadores cosechando por día', sub: `Separados por contratista · ${rangoTxt}`, unidad: 'trab.', categorias: trabDia.map((t) => t.etiqueta), series: contrCols, colores: colContr, valores: trabDia.map((t) => t.por) },
         { tipo: 'indicador', titulo: 'Kg por trabajador', sub: 'Kilos ÷ jornadas (trabajador-día), general y por contratista', unidad: 'kg/trab.', decimales: 1,
-          general: rendimiento, datos: r.rendContr.filter((c) => c.jornadas).map((c) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: c.kilos / c.jornadas, color: colR(c.id) })) },
+          general: rendimiento, datos: rendC.map((c, i) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: pKgTrab[i].valor, color: pKgTrab[i].color })) },
         { tipo: 'indicador', titulo: 'Totes por trabajador', sub: 'Envases ÷ jornadas (trabajador-día), general y por contratista', unidad: 'totes/trab.', decimales: 1,
-          general: r.jornadas ? r.envases / r.jornadas : 0, datos: r.rendContr.filter((c) => c.jornadas).map((c) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: c.envases / c.jornadas, color: colR(c.id) })) },
+          general: totesTrab, datos: rendC.map((c, i) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: pTotesTrab[i].valor, color: pTotesTrab[i].color })) },
         { tipo: 'columnas', titulo: 'Rendimiento diario por trabajador', sub: `Kg promedio por trabajador cada día · ${rangoTxt}`, unidad: 'kg/trab.', datos: pg(pRend), color: 'var(--s3)' },
         ...(diario ? [{ tipo: 'columnas', titulo: 'Trabajadores por hora', sub: 'Trabajadores distintos que entregaron en cada hora', unidad: 'trab.', datos: pg(pHoraTrab), color: 'var(--s5)' } as Grafico] : []),
         { tipo: 'barras', titulo: 'Top 10 kilos por día', sub: diario ? 'Kilos del trabajador en el día' : 'Kilos ÷ días trabajados', unidad: 'kg/día', datos: pg(pTopDia) },
@@ -523,6 +528,16 @@ export default function Dashboard() {
           <BarrasH datos={pHaVariedad} unidad="kg/ha" colores={colVariedad} />
         </TarjetaGrafico>
 
+        <TarjetaGrafico color="var(--s4)" titulo="Kg por trabajador" sub="Kilos ÷ jornadas (trabajador-día), general y por contratista"
+          tabla={<TablaKgTotes filas={rendC} valor={(c) => c.kilos} unidad="Kilos" />}>
+          <IndicadorPorGrupo general={rendimiento} unidad="kg/trab." datos={pKgTrab} />
+        </TarjetaGrafico>
+
+        <TarjetaGrafico color="var(--s2)" titulo="Totes por trabajador" sub="Envases ÷ jornadas (trabajador-día), general y por contratista"
+          tabla={<TablaKgTotes filas={rendC} valor={(c) => c.envases} unidad="Envases" />}>
+          <IndicadorPorGrupo general={totesTrab} unidad="totes/trab." datos={pTotesTrab} />
+        </TarjetaGrafico>
+
         <TarjetaGrafico color="var(--s3)" titulo="Rendimiento diario por trabajador" sub={`Kg promedio por trabajador cada día · ${rangoTxt}`} tabla={<TablaPuntos datos={pRend} cab="Día" unidad="Kg/trabajador" />}>
           <Columnas datos={pRend} unidad="kg/trab." color="var(--s3)" />
         </TarjetaGrafico>
@@ -609,5 +624,20 @@ export default function Dashboard() {
         </table>
       </div>
     </div>
+  );
+}
+
+/** Tabla de las tarjetas Kg y Totes por trabajador */
+function TablaKgTotes({ filas, valor, unidad }: { filas: { id: string; nombre: string; jornadas: number; kilos: number; envases: number }[]; valor: (c: any) => number; unidad: string }) {
+  const tv = filas.reduce((t, c) => t + valor(c), 0), tj = filas.reduce((t, c) => t + c.jornadas, 0);
+  return (
+    <table>
+      <thead><tr><th>Contratista</th><th className="n">{unidad}</th><th className="n">Jornadas</th><th className="n">Por trabajador</th></tr></thead>
+      <tbody>
+        {!filas.length && <tr><td colSpan={4} className="muted">Sin datos.</td></tr>}
+        {filas.map((c) => <tr key={c.id}><td>{c.nombre}</td><td className="n">{num(valor(c))}</td><td className="n">{num(c.jornadas)}</td><td className="n">{num(valor(c) / c.jornadas, 1)}</td></tr>)}
+        {filas.length > 0 && <tr className="fila-total"><td><b>General</b></td><td className="n"><b>{num(tv)}</b></td><td className="n"><b>{num(tj)}</b></td><td className="n"><b>{tj ? num(tv / tj, 1) : '-'}</b></td></tr>}
+      </tbody>
+    </table>
   );
 }

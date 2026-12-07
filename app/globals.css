@@ -528,3 +528,9 @@ html[data-tema="fiori"] .alerta.ok { border: 1px solid #107e3e; }
 html[data-tema="fiori"] .alerta.error { border: 1px solid #bb0000; }
 html[data-tema="fiori"] .alerta.aviso { border: 1px solid #e9730c; }
 html[data-tema="fiori"] .alerta.info { border: 1px solid #0a6ed1; background: #f5faff; }
+
+/* Indicador general + barras por grupo (dashboard) */
+.ind-general { display: flex; align-items: baseline; gap: .45rem; margin: .1rem 0 .6rem; padding-bottom: .5rem; border-bottom: 1px solid var(--borde); }
+.ind-general b { font-size: 1.9rem; color: var(--verde-osc); line-height: 1; }
+.bh-pista { position: relative; }
+.bh-ref { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--verde-osc); opacity: .7; }

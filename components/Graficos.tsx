@@ -44,19 +44,33 @@ export function TarjetaGrafico({ titulo, sub, tabla, children, color }: { titulo
   );
 }
 
+/** Indicador general en grande + barras por contratista con línea del promedio general */
+export function IndicadorPorGrupo({ general, unidad, datos, decimales = 1 }: { general: number; unidad: string; datos: Punto[]; decimales?: number }) {
+  return (
+    <div>
+      <div className="ind-general"><span className="muted">General</span><b>{num(general, decimales)}</b><span className="muted">{unidad}</span></div>
+      <BarrasH datos={[...datos].sort((a, b) => b.valor - a.valor)} unidad={unidad} decimales={decimales} referencia={general} />
+      {datos.length > 1 && <div className="muted" style={{ fontSize: '.78rem', marginTop: '.3rem' }}>La línea punteada marca el promedio general.</div>}
+    </div>
+  );
+}
+
 function SinDatos() { return <div className="graf-vacio muted">Sin datos</div>; }
 
 /** Barras horizontales (una serie): ranking por categoría */
-export function BarrasH({ datos, unidad = '', max: maxFijo, color = 'var(--s4)', colores }: { datos: Punto[]; unidad?: string; max?: number; color?: string; colores?: Record<string, string> }) {
+export function BarrasH({ datos, unidad = '', max: maxFijo, color = 'var(--s4)', colores, decimales = 0, referencia }: { datos: Punto[]; unidad?: string; max?: number; color?: string; colores?: Record<string, string>; decimales?: number; referencia?: number }) {
   if (!datos.length) return <SinDatos />;
-  const max = maxFijo ?? Math.max(...datos.map((d) => d.valor), 1);
+  const max = maxFijo ?? Math.max(...datos.map((d) => d.valor), referencia ?? 0, 1);
   return (
     <div className="barras-h">
       {datos.map((d) => (
-        <div key={d.clave} className="bh-fila" title={`${d.etiqueta}: ${num(d.valor)} ${unidad}${d.detalle ? ' · ' + d.detalle : ''}`}>
+        <div key={d.clave} className="bh-fila" title={`${d.etiqueta}: ${num(d.valor, decimales)} ${unidad}${d.detalle ? ' · ' + d.detalle : ''}`}>
           <div className="bh-et">{d.etiqueta}</div>
-          <div className="bh-pista"><div className="bh-barra" style={{ width: `${(d.valor / max) * 100}%`, background: d.color ?? colores?.[d.clave] ?? color }} /></div>
-          <div className="bh-v">{num(d.valor)}</div>
+          <div className="bh-pista">
+            <div className="bh-barra" style={{ width: `${(d.valor / max) * 100}%`, background: d.color ?? colores?.[d.clave] ?? color }} />
+            {referencia != null && <div className="bh-ref" style={{ left: `${(referencia / max) * 100}%` }} />}
+          </div>
+          <div className="bh-v">{num(d.valor, decimales)}</div>
         </div>
       ))}
     </div>
