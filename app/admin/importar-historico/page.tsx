@@ -9,7 +9,7 @@ import { empiezaCon, FilaHist, igual, leerExportHubcrop, Lectura, separarApellid
 const CREAR = '__crear__';
 const BLOQUE = 2000;
 
-type Maestros = { huertos: any[]; cuarteles: any[]; variedades: any[]; envases: any[]; calidades: any[]; cuadrillas: any[]; contratistas: any[] };
+type Maestros = { huertos: any[]; cuarteles: any[]; variedades: any[]; envases: any[]; calidades: any[]; cuadrillas: any[]; contratistas: any[]; trabajadores: any[] };
 
 export default function ImportarHistorico() {
   const { perfil } = useAuth();
@@ -25,12 +25,14 @@ export default function ImportarHistorico() {
   const [mapCalidad, setMapCalidad] = useState<Record<string, string>>({});
   const [mapCuadrilla, setMapCuadrilla] = useState<Record<string, string>>({});
   const [mapContratista, setMapContratista] = useState<Record<string, string>>({});
+  // Contratista: se toma de la ficha del trabajador; la elección por cuadrilla solo aplica a quienes no lo tienen
+  const [usarFicha, setUsarFicha] = useState(true);
   const [progreso, setProgreso] = useState<{ etapa: string; hechas: number; total: number } | null>(null);
   const [resultado, setResultado] = useState<{ insertadas: number; total: number } | null>(null);
   const [historial, setHistorial] = useState<any[]>([]);
 
   async function cargarMaestros() {
-    const [huertos, cuarteles, variedades, envases, calidades, cuadrillas, contratistas] = await Promise.all([
+    const [huertos, cuarteles, variedades, envases, calidades, cuadrillas, contratistas, trabajadores] = await Promise.all([
       cargarTabla('huertos', 'id,nombre', undefined, 'nombre'),
       cargarTabla('cuarteles', 'id,nombre,huerto_id,variedad_id', undefined, 'nombre'),
       cargarTabla('variedades', 'id,nombre', undefined, 'nombre'),
@@ -38,8 +40,9 @@ export default function ImportarHistorico() {
       cargarTabla('calidades', 'id,nombre', undefined, 'nombre'),
       cargarTabla('cuadrillas', 'id,nombre', undefined, 'nombre'),
       cargarTabla('contratistas', 'id,nombre', undefined, 'nombre'),
+      cargarTabla('trabajadores', 'id,rut,contratista_id'),
     ]);
-    const r = { huertos, cuarteles, variedades, envases, calidades, cuadrillas, contratistas };
+    const r = { huertos, cuarteles, variedades, envases, calidades, cuadrillas, contratistas, trabajadores };
     setM(r);
     return r;
   }
@@ -73,6 +76,37 @@ export default function ImportarHistorico() {
     }
     return [...t.entries()].sort();
   }, [lect]);
+
+  const contrFicha = useMemo(() => new Map<string, string>((m?.trabajadores || []).filter((t) => t.contratista_id).map((t) => [t.rut, t.contratista_id])), [m]);
+  const existeRut = useMemo(() => new Set<string>((m?.trabajadores || []).map((t) => t.rut)), [m]);
+  const contratistaDe = (f: FilaHist) => (usarFicha ? contrFicha.get(f.rut) : undefined) || (f.cuadrilla && mapContratista[f.cuadrilla]) || null;
+
+  // Resumen de cómo queda el contratista de cada registro
+  const porContratista = useMemo(() => {
+    const r = new Map<string, { origen: string; ruts: Set<string>; filas: number }>();
+    for (const f of lect?.filas || []) {
+      const ficha = usarFicha ? contrFicha.get(f.rut) : undefined;
+      const id = contratistaDe(f) ?? '';
+      const origen = ficha ? 'Ficha del trabajador' : !existeRut.has(f.rut) ? 'Trabajador nuevo · por cuadrilla' : 'Ficha sin contratista · por cuadrilla';
+      const k = `${id}|${origen}`;
+      let x = r.get(k);
+      if (!x) { x = { origen, ruts: new Set(), filas: 0 }; r.set(k, x); }
+      x.ruts.add(f.rut); x.filas++;
+    }
+    const nombre = (id: string) => m?.contratistas.find((c) => c.id === id)?.nombre ?? 'Directo (propios)';
+    return [...r.entries()].map(([k, x]) => ({ contratista: nombre(k.split('|')[0]), ...x })).sort((a, b) => a.contratista.localeCompare(b.contratista));
+  }, [lect, m, usarFicha, contrFicha, existeRut, mapContratista]);
+
+  // Cuadrillas que tienen trabajadores sin contratista en su ficha (solo ahí sirve elegir)
+  const cuadSinFicha = useMemo(() => {
+    const s = new Map<string, Set<string>>();
+    for (const f of lect?.filas || []) {
+      if (!f.cuadrilla || (usarFicha && contrFicha.has(f.rut))) continue;
+      if (!s.has(f.cuadrilla)) s.set(f.cuadrilla, new Set());
+      s.get(f.cuadrilla)!.add(f.rut);
+    }
+    return s;
+  }, [lect, usarFicha, contrFicha]);
 
   // Propuesta automática de equivalencias
   useEffect(() => {
@@ -183,7 +217,7 @@ export default function ImportarHistorico() {
       const filas = lect.filas.map((f) => ({
         ref: f.ref, cuartel_id: cuar[`${f.huerto}|${f.cuartel}|${f.variedad}`], envase_id: mapEnvase[f.envase],
         calidad_id: mapCalidad[f.calidad] || null, cuadrilla_id: f.cuadrilla ? cuad[f.cuadrilla] : null,
-        contratista_id: (f.cuadrilla && mapContratista[f.cuadrilla]) || null, trabajador_id: trab.get(f.rut),
+        contratista_id: contratistaDe(f), trabajador_id: trab.get(f.rut),
         fecha: f.fecha, hora: f.hora, cantidad: f.cantidad, kilos: Math.round(f.kilos * 100) / 100, lote: f.lote, lat: f.lat, lng: f.lng,
       }));
       let insertadas = 0;
@@ -282,16 +316,40 @@ export default function ImportarHistorico() {
                       <td>Cuadrilla <b>{x}</b></td>
                       <td style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
                         {sel(mapCuadrilla[x] ?? '', (v) => setMapCuadrilla({ ...mapCuadrilla, [x]: v }), m.cuadrillas, x, 'Sin cuadrilla')}
-                        <select value={mapContratista[x] ?? ''} onChange={(e) => setMapContratista({ ...mapContratista, [x]: e.target.value })}>
-                          <option value="">Directo (propios)</option>
-                          {m.contratistas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-                        </select>
+                        {cuadSinFicha.has(x) ? (
+                          <select value={mapContratista[x] ?? ''} onChange={(e) => setMapContratista({ ...mapContratista, [x]: e.target.value })}
+                            title={`${cuadSinFicha.get(x)!.size} trabajadores de esta cuadrilla no tienen contratista en su ficha`}>
+                            <option value="">{usarFicha ? `Sin contratista en ficha (${cuadSinFicha.get(x)!.size}): Directo` : 'Directo (propios)'}</option>
+                            {m.contratistas.map((c) => <option key={c.id} value={c.id}>{usarFicha ? `Sin contratista en ficha (${cuadSinFicha.get(x)!.size}): ${c.nombre}` : c.nombre}</option>)}
+                          </select>
+                        ) : <span className="muted" style={{ alignSelf: 'center' }}>Contratista según ficha</span>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            <h3>Contratista de cada registro</h3>
+            <label style={{ display: 'flex', gap: '.5rem', alignItems: 'center', marginBottom: '.5rem' }}>
+              <input type="checkbox" checked={usarFicha} onChange={(e) => setUsarFicha(e.target.checked)} />
+              Tomar el contratista de la ficha de cada trabajador (recomendado: en HubCrop un mismo trabajador pasa por varias cuadrillas)
+            </label>
+            <div className="tabla-wrap">
+              <table>
+                <thead><tr><th>Contratista</th><th>Origen</th><th className="n">Trabajadores</th><th className="n">Registros</th></tr></thead>
+                <tbody>
+                  {porContratista.map((x) => (
+                    <tr key={x.contratista + x.origen}><td><b>{x.contratista}</b></td><td>{x.origen}</td><td className="n">{num(x.ruts.size)}</td><td className="n">{num(x.filas)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {usarFicha && cuadSinFicha.size > 0 && (
+              <div className="alerta aviso">
+                Hay trabajadores sin contratista en su ficha (o que aún no existen en el sistema). Para ellos se usa lo elegido en cada cuadrilla, o Directo si no eliges.
+                Si son de un contratista, lo ideal es completar su ficha en <a href="/admin/ingresos/">Ingreso de personal</a> antes de importar.
+              </div>
+            )}
             <div className="alerta info">
               Los trabajadores se buscan por RUT; los que no existen se crean con su nombre del archivo, y los que estaban sin nombre (S/N) se completan con el nombre del archivo. Los pagos de estas temporadas se calculan con las
               tarifas vigentes en cada fecha: si quieres ver pagos históricos, agrega en <a href="/admin/config/">Reglas y tarifas</a> las tarifas con su fecha de inicio.
