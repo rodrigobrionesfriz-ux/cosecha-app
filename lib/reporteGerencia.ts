@@ -9,6 +9,7 @@ export type Kpi = { v: string; l: string; color?: string; destacado?: boolean };
 export type Grafico =
   | { tipo: 'columnas'; titulo: string; sub?: string; unidad: string; datos: PuntoG[]; color: string }
   | { tipo: 'barras'; titulo: string; sub?: string; unidad: string; datos: PuntoG[]; color?: string; max?: number }
+  | { tipo: 'indicador'; titulo: string; sub?: string; unidad: string; general: number; decimales?: number; datos: PuntoG[] }
   | { tipo: 'apiladas'; titulo: string; sub?: string; unidad: string; categorias: string[]; series: string[]; colores: Record<string, string>; valores: Record<string, number>[] };
 
 export type DatosGerencia = {
@@ -201,9 +202,42 @@ export async function pdfGerencia(d: DatosGerencia) {
       }
     }
   }
+  /** Tarjeta: valor general grande y barras por contratista */
+  function indicador(a: { x: number; y: number; w: number; h: number }, g: Extract<Grafico, { tipo: 'indicador' }>) {
+    const dec = g.decimales ?? 1;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); color(GRIS);
+    doc.text('GENERAL', a.x, a.y + 2.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(17); color(VERDE);
+    const v = num(g.general, dec);
+    doc.text(v, a.x, a.y + 9.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); color(GRIS);
+    doc.text(g.unidad + ' al día', a.x + doc.getTextWidth(v) * (17 / 8) + 1.5, a.y + 9.5);
+    doc.setDrawColor(...BORDE); doc.setLineWidth(0.2); doc.line(a.x, a.y + 12, a.x + a.w, a.y + 12);
+    const lista = [...g.datos].sort((p, q) => q.valor - p.valor);
+    if (!lista.length) return sinDatos({ ...a, y: a.y + 12, h: a.h - 12 });
+    const zona = { x: a.x, y: a.y + 14, w: a.w, h: a.h - 14 };
+    const alto = Math.min(zona.h / lista.length, 7.5), bh = alto * 0.6, etq = Math.min(a.w * 0.48, 48), der = 12;
+    const max = Math.max(...lista.map((p) => p.valor), g.general) || 1;
+    // referencia (debajo de barras y valores) del promedio general
+    const xg = a.x + etq + ((a.w - etq - der) * g.general) / max;
+    doc.setDrawColor(...VERDE); doc.setLineWidth(0.3); doc.setLineDashPattern([0.8, 0.8], 0);
+    doc.line(xg, zona.y - 0.5, xg, zona.y + lista.length * alto); doc.setLineDashPattern([], 0);
+    lista.forEach((p, i) => {
+      const yy = zona.y + i * alto;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); color(TINTA);
+      doc.text((doc.splitTextToSize(p.etiqueta, etq - 1.5) as string[])[0], a.x, yy + bh / 2 + 1.5);
+      const w = ((a.w - etq - der) * p.valor) / max;
+      doc.setFillColor(...rgb(p.color)); if (w > 0) doc.rect(a.x + etq, yy + (alto - bh) / 2, Math.max(w, 0.6), bh, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7); color(TINTA);
+      const tv = num(p.valor, dec), xv = a.x + etq + w + 1.2;
+      doc.setFillColor(255, 253, 247); doc.rect(xv - 0.4, yy + bh / 2 - 1.4, doc.getTextWidth(tv) + 0.8, 3.6, 'F'); // fondo para que no lo cruce la línea del promedio
+      doc.text(tv, xv, yy + bh / 2 + 1.5);
+    });
+  }
   function grafico(x: number, yy: number, w: number, h: number, g: Grafico) {
     const a = marco(x, yy, w, h, g);
-    if (g.tipo === 'columnas') columnas(a, g);
+    if (g.tipo === 'indicador') indicador(a, g);
+    else if (g.tipo === 'columnas') columnas(a, g);
     else if (g.tipo === 'barras') barras(a, g);
     else apiladas(a, g);
   }
@@ -250,9 +284,24 @@ export async function pdfGerencia(d: DatosGerencia) {
   const altoTabla = tieneTabla ? 16 + (d.contratistas.length + 1) * 5.2 : 0;
   const altoAcopio = d.acopio?.length ? 22 : 0;
   const libre2 = H - 12 - y - altoTabla - altoAcopio;
-  const pares2 = Math.ceil((d.pagina2.length - 1) / 2);
-  const altoA2 = Math.min(62, libre2 * 0.38), altoP2 = pares2 ? Math.min(70, (libre2 - altoA2 - 3 - pares2 * 3) / pares2) : 0;
-  bloqueGraficos(d.pagina2, altoA2, altoP2);
+  // Filas: el primero a todo el ancho y luego pares. Las tarjetas de indicador tienen alto propio (según cuántos contratistas
+  // muestran); el resto de las filas se reparte el espacio que queda.
+  const filas2: Grafico[][] = d.pagina2.length ? [[d.pagina2[0]]] : [];
+  for (let i = 1; i < d.pagina2.length; i += 2) filas2.push(d.pagina2.slice(i, i + 2));
+  const fijo = (f: Grafico[]) => {
+    const n = Math.max(0, ...f.map((g) => (g.tipo === 'indicador' ? g.datos.length : -1)));
+    return f.some((g) => g.tipo === 'indicador') ? Math.min(62, Math.max(40, 28 + n * 6.5)) : 0;
+  };
+  const totalFijo = filas2.reduce((t, f) => t + fijo(f), 0);
+  const flexibles = filas2.filter((f) => !fijo(f)).length;
+  const altoFlex = flexibles ? Math.min(62, (libre2 - totalFijo - filas2.length * 3) / flexibles) : 0;
+  const w2 = (AN - 3) / 2;
+  for (const f of filas2) {
+    const h = fijo(f) || altoFlex;
+    if (f.length === 1) grafico(M, y, AN, h, f[0]);
+    else { grafico(M, y, w2, h, f[0]); grafico(M + w2 + 3, y, w2, h, f[1]); }
+    y += h + 3;
+  }
 
   if (d.acopio?.length) { seccion('Acopio'); filaKpis(d.acopio, 13); }
 

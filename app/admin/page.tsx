@@ -140,6 +140,15 @@ export default function Dashboard() {
       mc.set(f.contratista_id, c);
     }
     const contratistas = [...mc.values()].sort((a, b) => b.recargo - a.recargo);
+    // rendimiento por contratista (incluye propios): kilos y envases por jornada (trabajador-día)
+    const mr = new Map<string, { nombre: string; kilos: number; envases: number; jornadas: Set<string> }>();
+    for (const f of validas) {
+      const k = f.contratista_id || '__propio';
+      const c = mr.get(k) || { nombre: f.contratista_id ? f.contratista || 'Contratista' : 'Propio / interno', kilos: 0, envases: 0, jornadas: new Set<string>() };
+      c.kilos += Number(f.kilos_estimados); c.envases += Number(f.cantidad); c.jornadas.add(f.trabajador_id + f.fecha);
+      mr.set(k, c);
+    }
+    const rendContr = [...mr.entries()].map(([id, c]) => ({ id, nombre: c.nombre, kilos: c.kilos, envases: c.envases, jornadas: c.jornadas.size }));
     const trabajadores = new Set(validas.map((f) => f.trabajador_id)).size;
     const jornadas = new Set(validas.map((f) => f.trabajador_id + f.fecha)).size; // trabajador-día
     const dias = new Set(validas.map((f) => f.fecha)).size;
@@ -175,7 +184,7 @@ export default function Dashboard() {
     const topHora = [...tws].sort((a, b) => b.kilos / b.horas - a.kilos / a.horas).slice(0, 10);
     const topDia = [...tws].sort((a, b) => b.kilos / b.dias - a.kilos / a.dias).slice(0, 10);
 
-    return { topHora, topDia, envases, kilos, pago, pagoTrab, recargo, contratistas, trabajadores, jornadas, dias, porCuadrilla, porCuartel, porVariedad, porTrab, horas, porDia };
+    return { topHora, topDia, envases, kilos, pago, pagoTrab, recargo, contratistas, rendContr, trabajadores, jornadas, dias, porCuadrilla, porCuartel, porVariedad, porTrab, horas, porDia };
   }, [delFiltro]); // eslint-disable-line
 
   const rendimiento = r.jornadas ? r.kilos / r.jornadas : 0;
@@ -306,8 +315,13 @@ export default function Dashboard() {
       const tendencia: Grafico = diario
         ? { tipo: 'columnas', titulo: 'Kilos por hora', sub: 'Kilos estimados entregados en cada hora del día', unidad: 'kg', datos: pg(pHoraKg), color: 'var(--s4)' }
         : { tipo: 'columnas', titulo: 'Kilos por día', sub: 'Avance diario del período', unidad: 'kg', datos: pg(pDia), color: 'var(--s4)' };
+      const colR = (id: string) => (id === '__propio' ? colContr['Propio'] : colContr[r.rendContr.find((c) => c.id === id)?.nombre ?? '']) ?? 'var(--s6)';
       const pagina2: Grafico[] = [
         { tipo: 'apiladas', titulo: 'Trabajadores cosechando por día', sub: `Separados por contratista · ${rangoTxt}`, unidad: 'trab.', categorias: trabDia.map((t) => t.etiqueta), series: contrCols, colores: colContr, valores: trabDia.map((t) => t.por) },
+        { tipo: 'indicador', titulo: 'Kg por trabajador', sub: 'Kilos ÷ jornadas (trabajador-día), general y por contratista', unidad: 'kg/trab.', decimales: 1,
+          general: rendimiento, datos: r.rendContr.filter((c) => c.jornadas).map((c) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: c.kilos / c.jornadas, color: colR(c.id) })) },
+        { tipo: 'indicador', titulo: 'Totes por trabajador', sub: 'Envases ÷ jornadas (trabajador-día), general y por contratista', unidad: 'totes/trab.', decimales: 1,
+          general: r.jornadas ? r.envases / r.jornadas : 0, datos: r.rendContr.filter((c) => c.jornadas).map((c) => ({ etiqueta: `${c.nombre} (${num(c.jornadas)} jor.)`, valor: c.envases / c.jornadas, color: colR(c.id) })) },
         { tipo: 'columnas', titulo: 'Rendimiento diario por trabajador', sub: `Kg promedio por trabajador cada día · ${rangoTxt}`, unidad: 'kg/trab.', datos: pg(pRend), color: 'var(--s3)' },
         ...(diario ? [{ tipo: 'columnas', titulo: 'Trabajadores por hora', sub: 'Trabajadores distintos que entregaron en cada hora', unidad: 'trab.', datos: pg(pHoraTrab), color: 'var(--s5)' } as Grafico] : []),
         { tipo: 'barras', titulo: 'Top 10 kilos por día', sub: diario ? 'Kilos del trabajador en el día' : 'Kilos ÷ días trabajados', unidad: 'kg/día', datos: pg(pTopDia) },
