@@ -34,6 +34,7 @@ export default function Config() {
   const envases = useTabla<any>('envases', 'id,nombre', 'nombre');
   const calidades = useTabla<any>('calidades', 'id,nombre', 'orden');
   const especies = useTabla<any>('especies', 'id,nombre', 'nombre');
+  const variedades = useTabla<any>('variedades', 'id,nombre,especie_id', 'nombre');
   const [huerto, setHuerto] = useState('');
   const [cfg, setCfg] = useState<any>(null);
   const [msg, setMsg] = useState<{ t: string; m: string } | null>(null);
@@ -149,13 +150,14 @@ export default function Config() {
       )}
 
       <Crud tabla="tarifas" titulo="Tarifas de pago por envase" orden="vigente_desde"
-        ayuda="Ingresa lo que recibe el cosechero por envase según su forma de contratación: propio / interno y de contratista (ej. $1.800). Si el pago de contratista queda vacío se usa el mismo de los propios. El % de recargo se calcula sobre el pago al cosechero de contratista y se paga al contratista (ej. 65% de $1.800 = $1.170). Si una tarifa no tiene calidad, aplica a todas. Se usa la tarifa vigente más reciente a la fecha de la entrega."
+        ayuda="Ingresa lo que recibe el cosechero por envase según su forma de contratación: propio / interno y de contratista (ej. $1.800). Si el pago de contratista queda vacío se usa el mismo de los propios. El % de recargo se calcula sobre el pago al cosechero de contratista y se paga al contratista (ej. 65% de $1.800 = $1.170). Para pagar distinto según la variedad, crea una tarifa por variedad (ej. Kordia $2.200 y Regina $2.500); una tarifa sin variedad aplica a todas las que no tengan la suya. Igual con la calidad: sin calidad, aplica a todas. Para cada entrega se usa primero la tarifa de su variedad, luego la de su calidad, y entre esas la vigente más reciente a la fecha de la entrega."
         calculadas={[
           { t: 'Recargo contratista $/envase', fn: (f) => pesos(Math.round(valorContr(f) * (Number(f.porcentaje_contratista) || 0) / 100)) },
           { t: 'Total contratista $/envase', fn: (f) => pesos(Math.round(valorContr(f) * (1 + (Number(f.porcentaje_contratista) || 0) / 100))) },
         ]}
         campos={[
           { k: 'envase_id', t: 'Envase', tipo: 'select', opciones: op(envases.filas), req: true },
+          { k: 'variedad_id', t: 'Variedad', tipo: 'select', opciones: variedades.filas.map((v: any) => ({ v: v.id, t: `${v.nombre}${especies.filas.length > 1 ? ' · ' + (especies.filas.find((e: any) => e.id === v.especie_id)?.nombre ?? '') : ''}` })) },
           { k: 'calidad_id', t: 'Calidad', tipo: 'select', opciones: op(calidades.filas) },
           { k: 'especie_id', t: 'Especie', tipo: 'select', opciones: op(especies.filas) },
           { k: 'valor', t: 'Pago cosechero propio $/envase', tipo: 'number', req: true, ancho: 170 },
