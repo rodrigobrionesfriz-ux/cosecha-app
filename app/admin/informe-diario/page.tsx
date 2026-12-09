@@ -4,7 +4,7 @@ import GenerarProformas from '@/components/GenerarProformas';
 import VerProformas from '@/components/VerProformas';
 import { useAuth } from '@/lib/auth';
 import { cargarTabla, useTabla } from '@/lib/datos';
-import { armarInforme, calcularAjustes, detalleOrdenado, excelInforme, OrdenDetalle, pdfInforme, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
+import { armarInforme, calcularAjustes, detalleOrdenado, excelContratista, excelInforme, OrdenDetalle, pdfInforme, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
 import { cargarEntregas, Fila } from '@/lib/reportes';
 import { supabase } from '@/lib/supabase';
 import { fechaCL, formatearRut, hoyISO, num } from '@/lib/util';
@@ -32,6 +32,7 @@ export default function InformeDiario() {
   const [abierto, setAbierto] = useState<Record<string, boolean>>({});
   const [proformas, setProformas] = useState(false);
   const [verProformas, setVerProformas] = useState(false);
+  const [repContr, setRepContr] = useState(false);
 
   async function cargar() {
     setCargando(true); setError(''); setAviso('');
@@ -98,6 +99,8 @@ export default function InformeDiario() {
       <div className="encabezado">
         <h1>{TITULO}</h1>
         <div className="acciones">
+          <button onClick={() => (inf.grupos.length === 1 ? excelContratista(inf, inf.grupos[0]) : setRepContr(true))} disabled={!hayDatos}
+            title="Excel para enviar a cada contratista: rendimientos por trabajador y detalle de cosecha, sin valores a pagar">📤 Reporte a contratistas</button>
           <button onClick={() => setProformas(true)} disabled={!esAdmin} title={esAdmin ? '' : 'Solo administradores'}>🧾 Generar proformas</button>
           <button onClick={() => setVerProformas(true)}>📂 Ver proformas</button>
           <button onClick={() => excelInforme(inf, orden)} disabled={!hayDatos}>⬇ Excel</button>
@@ -256,6 +259,31 @@ export default function InformeDiario() {
               )}
             </section>
           ))}
+        </div>
+      )}
+      {repContr && (
+        <div className="modal-fondo" onClick={() => setRepContr(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="encabezado" style={{ marginBottom: '.5rem' }}>
+              <h3 style={{ margin: 0 }}>Reporte a contratistas · {fechaCL(fecha)}</h3>
+              <button className="chico" onClick={() => setRepContr(false)}>✕</button>
+            </div>
+            <p className="muted" style={{ marginTop: 0 }}>Un Excel por contratista con dos hojas: rendimientos por trabajador y detalle de cosecha. No incluye valores a pagar. Usa los mismos filtros del informe.</p>
+            <table>
+              <thead><tr><th>Contratista</th><th className="n">Trab.</th><th className="n">Envases</th><th className="n">Kilos</th><th></th></tr></thead>
+              <tbody>
+                {inf.grupos.map((g) => (
+                  <tr key={g.clave}>
+                    <td>{g.contratista}</td><td className="n">{g.trabajadores.length}</td><td className="n">{num(g.totes)}</td><td className="n">{kg(g.kilos)}</td>
+                    <td className="n"><button className="chico" onClick={() => excelContratista(inf, g)}>⬇ Excel</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ marginTop: '.8rem', textAlign: 'right' }}>
+              <button className="primario" onClick={async () => { for (const g of inf.grupos) { await excelContratista(inf, g); await new Promise((r) => setTimeout(r, 600)); } }}>⬇ Descargar todos ({inf.grupos.length})</button>
+            </div>
+          </div>
         </div>
       )}
       {verProformas && <VerProformas esAdmin={esAdmin} onCerrar={() => setVerProformas(false)} />}

@@ -304,3 +304,62 @@ export async function pdfInforme(inf: Informe, orden: OrdenDetalle = 'hora') {
   }
   doc.save(`${archivo(inf)}.pdf`);
 }
+
+/**
+ * Reporte diario para el contratista (sin valores a pagar, mientras no se cierran los tratos):
+ * hoja «Rendimientos» por trabajador y hoja «Detalle cosecha» con cada entrega. Un archivo por contratista.
+ */
+export async function excelContratista(inf: Informe, g: GrupoInf) {
+  const XLSX = await import('xlsx');
+  const libro = XLSX.utils.book_new();
+  const cab = [
+    [inf.empresa], [inf.empresaRut ? `RUT ${formatearRut(inf.empresaRut)}` : ''],
+    ['Reporte diario de cosecha para contratista'],
+    [`Contratista: ${g.contratista}${g.rut ? ' · RUT ' + formatearRut(g.rut) : ''}`],
+    [`Fecha: ${fechaCL(inf.fecha)} · Huerto: ${inf.huerto}`],
+    [textoPacking(inf)],
+    ['Documento para revisión de la cosecha. No incluye valores a pagar.'],
+    [],
+  ];
+  const trabs = [...g.trabajadores].sort(porRut);
+  const horas = new Map<string, { ini: string; fin: string }>();
+  for (const e of g.entregas) {
+    const h = horas.get(e.trabajador_id) || { ini: e.leido_en, fin: e.leido_en };
+    if (e.leido_en < h.ini) h.ini = e.leido_en; if (e.leido_en > h.fin) h.fin = e.leido_en;
+    horas.set(e.trabajador_id, h);
+  }
+  const hhmm = (iso: string) => hora24(iso);
+  const promKg = trabs.length ? g.kilos / trabs.length : 0;
+  const rend = [...cab,
+    ['RENDIMIENTO POR TRABAJADOR (ordenado por RUT)'],
+    ['RUT', 'Trabajador', 'Entregas', 'Envases', 'Kilos', 'Primera entrega', 'Última entrega', 'Horas', 'Kg por hora', '% vs promedio'],
+    ...trabs.map((t) => {
+      const h = horas.get(t.id);
+      const hrs = h ? (Date.parse(h.fin) - Date.parse(h.ini)) / 3600000 : 0;
+      return [formatearRut(t.rut), t.nombre, t.entregas, t.totes, round1(t.kilos), h ? hhmm(h.ini) : '', h ? hhmm(h.fin) : '',
+        hrs >= 0.5 ? { t: 'n', v: Math.round(hrs * 10) / 10, z: '0.0' } : '', hrs >= 0.5 ? round1(t.kilos / hrs) : '',
+        promKg ? { t: 'n', v: t.kilos / promKg, z: '0%' } : ''];
+    }),
+    ['TOTAL', `${trabs.length} trabajador(es)`, g.entregas.length, g.totes, round1(g.kilos)],
+    ['PROMEDIO por trabajador', '', trabs.length ? { t: 'n', v: g.entregas.length / trabs.length, z: '0.0' } : '', trabs.length ? { t: 'n', v: g.totes / trabs.length, z: '0.0' } : '', round1(promKg)],
+  ];
+  const h1 = XLSX.utils.aoa_to_sheet(rend);
+  h1['!cols'] = [13, 34, 10, 10, 11, 14, 14, 8, 11, 13].map((w) => ({ wch: w }));
+  formatoMiles(XLSX, h1);
+  XLSX.utils.book_append_sheet(libro, h1, 'Rendimientos');
+
+  const det = [...g.entregas].sort((a, b) => porRut(a, b) || a.leido_en.localeCompare(b.leido_en));
+  const detalle = [...cab,
+    ['DETALLE DE COSECHA (por trabajador y hora)'],
+    ['Fecha', 'Hora', 'RUT', 'Trabajador', 'Jefe de cuadrilla', 'Huerto', 'Cuartel', 'Variedad', 'Envase', 'Cantidad', 'Kilos'],
+    ...det.map((e) => [fechaCL(inf.fecha), e.hora, formatearRut(e.rut), e.trabajador, e.jefe, e.huerto, e.cuartel, e.variedad, e.envase, e.cantidad, round1(e.kilos)]),
+    ['TOTAL', '', '', `${det.length} entrega(s)`, '', '', '', '', '', g.totes, round1(g.kilos)],
+  ];
+  const h2 = XLSX.utils.aoa_to_sheet(detalle);
+  h2['!cols'] = [11, 7, 13, 34, 24, 18, 18, 14, 10, 9, 10].map((w) => ({ wch: w }));
+  formatoMiles(XLSX, h2);
+  XLSX.utils.book_append_sheet(libro, h2, 'Detalle cosecha');
+
+  const nom = g.contratista.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
+  XLSX.writeFile(libro, `Cosecha_${nom}_${inf.fecha}.xlsx`);
+}
