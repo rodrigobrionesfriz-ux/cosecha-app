@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import GenerarProformas from '@/components/GenerarProformas';
 import VerProformas from '@/components/VerProformas';
+import KilosPorEnvase from '@/components/KilosPorEnvase';
 import { useAuth } from '@/lib/auth';
 import { cargarTabla, useTabla } from '@/lib/datos';
 import { armarInforme, calcularAjustes, detalleOrdenado, excelContratista, excelInforme, OrdenDetalle, pdfInforme, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
@@ -23,10 +24,8 @@ export default function InformeDiario() {
   const [orden, setOrden] = useState<OrdenDetalle>(() => { try { return (localStorage.getItem('informe.orden') as OrdenDetalle) || 'hora'; } catch { return 'hora'; } });
   useEffect(() => { try { localStorage.setItem('informe.orden', orden); } catch { /* sin almacenamiento */ } }, [orden]);
   const [filas, setFilas] = useState<Fila[]>([]);
-  const [packing, setPacking] = useState<Record<string, number | null>>({}); // guardado
-  const [edicion, setEdicion] = useState<Record<string, string>>({});       // lo que se escribe
+  const [notaKilos, setNotaKilos] = useState('');
   const [cargando, setCargando] = useState(false);
-  const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [abierto, setAbierto] = useState<Record<string, boolean>>({});
@@ -37,21 +36,14 @@ export default function InformeDiario() {
   async function cargar() {
     setCargando(true); setError(''); setAviso('');
     try {
-      const [f, p] = await Promise.all([
-        cargarEntregas(fecha, fecha, huertoId || undefined),
-        cargarTabla<any>('kilos_packing', 'huerto_id,kilos', (q) => q.eq('fecha', fecha)),
-      ]);
-      setFilas(f);
-      const m: Record<string, number | null> = {};
-      for (const x of p) m[x.huerto_id] = Number(x.kilos);
-      setPacking(m);
-      setEdicion(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v == null ? '' : String(v)])));
+      setFilas(await cargarEntregas(fecha, fecha, huertoId || undefined));
     } catch (e: any) { setError(e.message); }
     setCargando(false);
   }
   useEffect(() => { cargar(); }, [fecha, huertoId]); // eslint-disable-line
 
-  const ajustes = useMemo(() => calcularAjustes(filas, packing), [filas, packing]);
+  // los kilos ya vienen ajustados a packing desde la base (kilos por envase por día y variedad): sin factor por huerto
+  const ajustes = useMemo(() => calcularAjustes(filas, {}), [filas]);
   const rutContratista = useMemo(() => Object.fromEntries(contratistas.filas.map((c) => [c.id, c.rut || ''])), [contratistas.filas]);
   const opcionesContr = useMemo(() => {
     const m = new Map<string, string>();
@@ -61,36 +53,8 @@ export default function InformeDiario() {
   const inf = useMemo(() => armarInforme(filas, {
     empresa: perfil?.empresa?.nombre || '', empresaRut: perfil?.empresa?.rut || '', fecha,
     huerto: huertoId ? (huertos.filas.find((h) => h.id === huertoId)?.nombre || '') : 'Todos',
-    ajustes, rutContratista, contratista: contratista || undefined,
-  }), [filas, perfil, fecha, huertoId, huertos.filas, ajustes, rutContratista, contratista]);
-
-  const cambios = ajustes.some((a) => (edicion[a.huerto_id] ?? '') !== (packing[a.huerto_id] == null ? '' : String(packing[a.huerto_id])));
-
-  async function guardarPacking() {
-    setGuardando(true); setError(''); setAviso('');
-    try {
-      for (const a of ajustes) {
-        const txt = (edicion[a.huerto_id] ?? '').replace(/\./g, '').replace(',', '.').trim();
-        if (txt === '') {
-          if (packing[a.huerto_id] != null) {
-            const { error } = await supabase.from('kilos_packing').delete().eq('fecha', fecha).eq('huerto_id', a.huerto_id);
-            if (error) throw error;
-          }
-          continue;
-        }
-        const kilos = Number(txt);
-        if (isNaN(kilos) || kilos < 0) throw new Error(`Kilos de packing no válidos para ${a.huerto}.`);
-        const { error } = await supabase.from('kilos_packing').upsert(
-          { empresa_id: perfil!.empresa_id, fecha, huerto_id: a.huerto_id, kilos },
-          { onConflict: 'empresa_id,fecha,huerto_id' },
-        );
-        if (error) throw error;
-      }
-      await cargar();
-      setAviso('Kilos de packing guardados. El informe ya usa los kilos ajustados.');
-    } catch (e: any) { setError(e.message); }
-    setGuardando(false);
-  }
+    ajustes, rutContratista, contratista: contratista || undefined, notaKilos: notaKilos || undefined,
+  }), [filas, perfil, fecha, huertoId, huertos.filas, ajustes, rutContratista, contratista, notaKilos]);
 
   const hayDatos = inf.grupos.length > 0;
 
@@ -137,46 +101,7 @@ export default function InformeDiario() {
       {error && <div className="alerta error">{error}</div>}
       {aviso && <div className="alerta ok">{aviso}</div>}
 
-      {ajustes.length > 0 && (
-        <section className="tarjeta">
-          <h3 style={{ marginTop: 0 }}>Kilos según packing</h3>
-          <p className="muted" style={{ marginTop: 0, fontSize: '.88rem' }}>
-            Ingresa los kilos que informó el packing para cada huerto. Se reparten entre los totes del día en proporción a los kilos estimados. El pago no cambia, porque se paga por envase. Si dejas el campo vacío se usan los kilos estimados.
-          </p>
-          <div className="tabla-wrap">
-            <table>
-              <thead><tr><th>Huerto</th><th className="n">Totes</th><th className="n">Kilos estimados</th><th className="n">Kilos packing</th><th className="n">Factor</th><th className="n">Kg por tote</th></tr></thead>
-              <tbody>
-                {ajustes.map((a) => {
-                  const txt = edicion[a.huerto_id] ?? '';
-                  const v = Number(txt.replace(/\./g, '').replace(',', '.'));
-                  const factor = txt.trim() !== '' && !isNaN(v) && a.estimado > 0 ? v / a.estimado : 1;
-                  return (
-                    <tr key={a.huerto_id}>
-                      <td>{a.huerto}</td>
-                      <td className="n">{num(a.envases)}</td>
-                      <td className="n">{kg(a.estimado)}</td>
-                      <td className="n">
-                        {esAdmin
-                          ? <input className="input-packing" inputMode="decimal" placeholder="—" value={txt} onChange={(e) => setEdicion({ ...edicion, [a.huerto_id]: e.target.value })} />
-                          : (a.packing != null ? kg(a.packing) : '—')}
-                      </td>
-                      <td className={`n ${factor !== 1 ? (factor < 1 ? 'factor-baja' : 'factor-sube') : 'muted'}`}>{num(factor, 3)}</td>
-                      <td className="n">{a.envases ? kg((a.estimado * factor) / a.envases) : '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {esAdmin && (
-            <div className="acciones" style={{ marginTop: '.7rem' }}>
-              <button className="primario" onClick={guardarPacking} disabled={guardando || !cambios}>{guardando ? 'Guardando…' : 'Guardar kilos de packing'}</button>
-              {cambios && <span className="muted" style={{ fontSize: '.85rem' }}>Hay cambios sin guardar</span>}
-            </div>
-          )}
-        </section>
-      )}
+      <KilosPorEnvase fecha={fecha} puedeEditar={perfil?.rol === 'admin' || perfil?.rol === 'administrativo'} onGuardado={cargar} onNota={setNotaKilos} />
 
       {!cargando && !hayDatos && <div className="tarjeta muted">No hay entregas válidas para {fechaCL(fecha)}{contratista ? ' con ese contratista' : ''}.</div>}
 
@@ -197,7 +122,7 @@ export default function InformeDiario() {
           <div className="kpis">
             <div className="kpi acento-5"><div className="v">{num(inf.tot.trabajadores)}</div><div className="l">Trabajadores</div></div>
             <div className="kpi acento-2"><div className="v">{num(inf.tot.totes)}</div><div className="l">Totes</div></div>
-            <div className="kpi acento-4"><div className="v">{kg(inf.tot.kilos)}</div><div className="l">Kilos{inf.ajustes.some((a) => a.packing != null) ? ' (packing)' : ' estimados'}</div></div>
+            <div className="kpi acento-4"><div className="v">{kg(inf.tot.kilos)}</div><div className="l">Kilos{notaKilos ? ' (packing)' : ' estimados'}</div></div>
           </div>
           <div className="kpis kpis-pago">
             <div className="kpi acento-2"><div className="v">{pesos(inf.tot.pagoTrab)}</div><div className="l">A pagar a trabajadores</div></div>

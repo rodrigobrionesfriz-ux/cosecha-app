@@ -18,6 +18,7 @@ export type GrupoInf = {
 };
 export type Informe = {
   empresa: string; empresaRut: string; fecha: string; huerto: string; ajustes: AjusteHuerto[];
+  notaKilos?: string; // descripción de los kilos por envase ajustados a packing (por variedad)
   grupos: GrupoInf[]; tot: { trabajadores: number; entregas: number; totes: number; kilos: number; kilosEstimados: number; pagoTrab: number; pagoContr: number; total: number };
   duplicadas: number;
 };
@@ -64,7 +65,7 @@ export function calcularAjustes(filas: Fila[], packing: Record<string, number | 
 
 export function armarInforme(filas: Fila[], o: {
   empresa: string; empresaRut: string; fecha: string; huerto: string; ajustes: AjusteHuerto[];
-  rutContratista: Record<string, string>; contratista?: string;
+  rutContratista: Record<string, string>; contratista?: string; notaKilos?: string;
 }): Informe {
   const factor = Object.fromEntries(o.ajustes.map((a) => [a.huerto_id, a.factor]));
   const validas = filas.filter((f) => f.estado === 'A' && (!o.contratista || (f.contratista_id || 'propio') === o.contratista));
@@ -100,7 +101,7 @@ export function armarInforme(filas: Fila[], o: {
     kilosEstimados: t.kilosEstimados, pagoTrab: t.pagoTrab + g.pagoTrab, pagoContr: t.pagoContr + g.pagoContr, total: t.total + g.total,
   }), { trabajadores: 0, entregas: 0, totes: 0, kilos: 0, kilosEstimados: validas.reduce((s, f) => s + Number(f.kilos_estimados), 0), pagoTrab: 0, pagoContr: 0, total: 0 });
   const duplicadas = filas.filter((f) => f.estado === 'D' && (!o.contratista || (f.contratista_id || 'propio') === o.contratista)).length;
-  return { empresa: o.empresa, empresaRut: o.empresaRut, fecha: o.fecha, huerto: o.huerto, ajustes: o.ajustes, grupos, tot, duplicadas };
+  return { empresa: o.empresa, empresaRut: o.empresaRut, fecha: o.fecha, huerto: o.huerto, ajustes: o.ajustes, notaKilos: o.notaKilos, grupos, tot, duplicadas };
 }
 
 const nombreArchivo = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -109,6 +110,7 @@ const pesos = (n: number) => '$' + num(n);
 const kg = (n: number) => num(n, 1);
 
 export function textoPacking(inf: Informe) {
+  if (inf.notaKilos) return inf.notaKilos;
   const con = inf.ajustes.filter((a) => a.packing != null);
   if (!con.length) return 'Kilos estimados (sin ajuste de packing)';
   return 'Kilos ajustados a packing: ' + inf.ajustes.map((a) => a.packing != null
