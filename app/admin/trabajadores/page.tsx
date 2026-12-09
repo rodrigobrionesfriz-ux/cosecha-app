@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { cargarTabla, errorAmigable, useTabla } from '@/lib/datos';
 import { formatearRut, normalizarRut, rutValido, uuid } from '@/lib/util';
 import AsignarCredencial from '@/components/AsignarCredencial';
+import CambioContratista from '@/components/CambioContratista';
 
 const ESTADOS: Record<string, [string, string]> = { A: ['Activo', 'ok'], B: ['Bloqueado', 'err'], I: ['Inactivo', ''] };
 
@@ -22,6 +23,8 @@ export default function Trabajadores() {
   const [imp, setImp] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState('');
   const [credPara, setCredPara] = useState<any | null>(null);
+  const [cambio, setCambio] = useState<any | null>(null); // datos listos para guardar, a la espera de elegir desde cuándo rige el contratista
+  const [aviso, setAviso] = useState('');
 
   const credDe = useMemo(() => {
     const m = new Map<string, string>();
@@ -47,9 +50,24 @@ export default function Trabajadores() {
       apellido_materno: edit.apellido_materno?.trim() || null, contratista_id: edit.contratista_id || null,
       estado: edit.estado || 'A',
     };
+    const original = edit.id ? trab.filas.find((t) => t.id === edit.id) : null;
+    if (original && (original.contratista_id ?? null) !== d.contratista_id) {
+      // Cambió el contratista: preguntar si rige desde hoy o si corrige días anteriores
+      setCambio({ d, original }); return;
+    }
     const { error } = edit.id ? await supabase.from('trabajadores').update(d).eq('id', edit.id) : await supabase.from('trabajadores').insert(d);
     if (error) { setMsg(errorAmigable(error.message)); return; }
     setEdit(null); trab.recargar();
+  }
+
+  /** Tras confirmar el cambio de contratista (ya aplicado por la función), guarda el resto de los datos */
+  async function cambioListo(n: number) {
+    const { contratista_id, ...resto } = cambio.d;
+    const { error } = await supabase.from('trabajadores').update(resto).eq('id', cambio.original.id);
+    setCambio(null);
+    if (error) { setMsg(errorAmigable(error.message)); trab.recargar(); return; }
+    setEdit(null); trab.recargar();
+    setAviso(`Contratista actualizado${n ? `; se corrigieron ${n} entregas` : ''}. Los teléfonos lo verán al sincronizar.`);
   }
 
   async function cambiarEstado(ids: string[], estado: string) {
@@ -175,6 +193,14 @@ export default function Trabajadores() {
           <div className="acciones"><button className="primario">Guardar</button><button type="button" onClick={() => setEdit(null)}>Cancelar</button></div>
         </form>
       )}
+
+      {cambio && (
+        <CambioContratista trabajador={cambio.original.id}
+          nombre={`${cambio.d.nombres} ${cambio.d.apellido_paterno ?? ''}`.trim()}
+          anterior={cambio.original.contratista_id ?? null} nuevo={cambio.d.contratista_id}
+          contratistas={contr.filas} onCerrar={() => setCambio(null)} onListo={cambioListo} />
+      )}
+      {aviso && <div className="alerta ok acciones">{aviso}<button className="chico" onClick={() => setAviso('')}>✕</button></div>}
 
       {credPara && (
         <AsignarCredencial key={credPara.id}
