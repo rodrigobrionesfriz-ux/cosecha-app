@@ -268,26 +268,28 @@ export default function Dashboard() {
     a.kilos += Number(f.kilos_estimados); a.envases += Number(f.cantidad); a.jornadas.add(f.trabajador_id + f.fecha); a.pago += Number(f.monto_total ?? f.monto ?? 0);
     kgCuartel.set(f.cuartel_id, a);
   }
-  // Superficie = la de las variedades con cosecha en el período (kilos de la variedad ÷ ha de la variedad),
-  // así una variedad aún sin cosechar no diluye el kg/ha
-  const varsConCosecha = new Set(cuartelesF.filter((c) => (kgCuartel.get(c.id)?.kilos ?? 0) > 0).map((c) => c.variedad_id));
-  const cuartelesHa = cuartelesF.filter((c) => varsConCosecha.has(c.variedad_id));
+  // Superficie = solo la de los cuarteles con cosecha en el período (en el día, en la vista diaria).
+  // Kg/ha = kilos ÷ ha de esos cuarteles: promedio ponderado por superficie del kg/ha de cada cuartel,
+  // así un cuartel sin cosechar no diluye el valor y uno chico no pesa lo mismo que uno grande
+  const conCosecha = (c: any) => (kgCuartel.get(c.id)?.kilos ?? 0) > 0;
+  const cuartelesHa = cuartelesF.filter(conCosecha);
+  const varsConCosecha = new Set(cuartelesHa.map((c) => c.variedad_id));
   const nombresVarHa = [...varsConCosecha].map((id) => nomVar[id] || 'Sin variedad').sort();
   const haTotal = cuartelesHa.reduce((t, c) => t + Number(c.superficie_ha), 0);
   const porHa = (v: number) => (haTotal ? v / haTotal : 0);
   // Nombre base del cuartel sin la variedad ("Cuartel 1 Regina" → "Cuartel 1"), para comparar variedades en el mismo eje
   const baseCuartel = (c: any) => { const v = nomVar[c.variedad_id]; const b = v ? c.nombre.replace(new RegExp(`\\s*${v}\\s*`, 'i'), ' ').trim() : c.nombre; return b || c.nombre; };
-  const catsHa = [...new Set(cuartelesF.map(baseCuartel))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map((b) => ({ clave: b, etiqueta: b.replace(/^cuartel\s*/i, 'C') }));
-  const varsHa = [...new Set(cuartelesF.map((c) => nomVar[c.variedad_id] || 'Sin variedad'))].sort();
+  const catsHa = [...new Set(cuartelesHa.map(baseCuartel))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map((b) => ({ clave: b, etiqueta: b.replace(/^cuartel\s*/i, 'C') }));
+  const varsHa = [...new Set(cuartelesHa.map((c) => nomVar[c.variedad_id] || 'Sin variedad'))].sort();
   const kgHa = (c: any) => (kgCuartel.get(c.id)?.kilos ?? 0) / Number(c.superficie_ha);
   const seriesHa = varsHa.filter((v) => !varHa || v === varHa).map((v) => ({
     nombre: v, color: colVariedad[v] ?? asignarColores(varsHa)[v],
-    valores: catsHa.map((cat) => { const c = cuartelesF.find((x) => baseCuartel(x) === cat.clave && (nomVar[x.variedad_id] || 'Sin variedad') === v); return c ? Math.round(kgHa(c)) : null; }),
+    valores: catsHa.map((cat) => { const c = cuartelesF.find((x) => baseCuartel(x) === cat.clave && (nomVar[x.variedad_id] || 'Sin variedad') === v); return c && conCosecha(c) ? Math.round(kgHa(c)) : null; }),
   }));
-  const pHaCuartel: Punto[] = cuartelesF.filter((c) => !varHa || nomVar[c.variedad_id] === varHa)
+  const pHaCuartel: Punto[] = cuartelesHa.filter((c) => !varHa || nomVar[c.variedad_id] === varHa)
     .map((c) => ({ clave: c.id, etiqueta: `${baseCuartel(c)} · ${nomVar[c.variedad_id] ?? ''}`, valor: Math.round(kgHa(c)), detalle: `${num(kgCuartel.get(c.id)?.kilos ?? 0)} kg en ${num(Number(c.superficie_ha), 2)} ha`, color: colVariedad[nomVar[c.variedad_id]] }))
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es', { numeric: true }));
-  // Por variedad: kilos de la variedad ÷ superficie de todos sus cuarteles (no depende de en qué cuartel se registró)
+  // Por variedad: kilos de la variedad ÷ superficie de sus cuarteles con cosecha (ponderado por superficie)
   const pHaVariedad: Punto[] = varsHa.map((v) => {
     const cs = cuartelesHa.filter((c) => (nomVar[c.variedad_id] || 'Sin variedad') === v);
     const ha = cs.reduce((t, c) => t + Number(c.superficie_ha), 0);
@@ -296,7 +298,7 @@ export default function Dashboard() {
   }).filter((p) => p.detalle && !p.detalle.endsWith(' 0 ha')).sort((a, b) => b.valor - a.valor);
   const kgHaVar: Record<string, number> = Object.fromEntries(pHaVariedad.map((p) => [p.clave, p.valor]));
   // Cuarteles con kg/ha muy por sobre su variedad: lo habitual es que la cosecha se registró en otro cuartel
-  const raros = cuartelesF.filter((c) => { const k = kgHa(c), ref = kgHaVar[nomVar[c.variedad_id]]; return ref > 0 && k > 3 * ref && k > 30000; });
+  const raros = cuartelesHa.filter((c) => { const k = kgHa(c), ref = kgHaVar[nomVar[c.variedad_id]]; return ref > 0 && k > 3 * ref && k > 30000; });
   const kilosHaBase = cuartelesHa.reduce((t, c) => t + (kgCuartel.get(c.id)?.kilos ?? 0), 0);
   const envHaBase = cuartelesHa.reduce((t, c) => t + (kgCuartel.get(c.id)?.envases ?? 0), 0);
   const jorHaBase = cuartelesHa.reduce((t, c) => t + (kgCuartel.get(c.id)?.jornadas.size ?? 0), 0);
@@ -313,7 +315,7 @@ export default function Dashboard() {
       const topVar = r.porVariedad[0], topCua = r.porCuadrilla[0];
       const resumen = r.kilos ? [
         `${diario ? 'En el día se cosecharon' : 'En el período se cosecharon'} ${num(r.kilos)} kg en ${num(r.envases)} envases, con ${num(r.trabajadores)} trabajadores (${num(r.jornadas)} jornadas${diario ? '' : ` en ${r.dias} días con cosecha`}).`,
-        `Rendimiento promedio: ${num(rendimiento, 1)} kg por trabajador al día${haTotal ? ` y ${num(porHa(kilosHaBase))} kg por hectárea (${num(haTotal, 2)} ha de ${nombresVarHa.join(', ')})` : ''}.`,
+        `Rendimiento promedio: ${num(rendimiento, 1)} kg por trabajador al día${haTotal ? ` y ${num(porHa(kilosHaBase))} kg por hectárea (${num(haTotal, 2)} ha de ${cuartelesHa.length} cuarteles con cosecha, ${nombresVarHa.join(', ')})` : ''}.`,
         topVar && r.porVariedad.length > 1 ? `La variedad con más kilos fue ${topVar.etiqueta} (${num((topVar.kilos / r.kilos) * 100)}%).` : '',
         topCua && r.porCuadrilla.length > 1 ? `La cuadrilla con más kilos fue ${topCua.etiqueta} (${num(topCua.kilos)} kg).` : '',
         `Costo total de cosecha $${num(r.pago)}, equivalente a $${num(r.pago / r.kilos, 1)} por kg.`,
@@ -348,7 +350,7 @@ export default function Dashboard() {
             { v: r.kilos ? '$' + num(r.pago / r.kilos, 1) : '-', l: 'Costo de cosecha por kg', color: 'var(--s3)' },
           ] },
           { titulo: 'Por hectárea', items: [
-            { v: haTotal ? num(porHa(kilosHaBase)) : '-', l: `Kg por hectárea${haTotal ? ` (${num(haTotal, 2)} ha)` : ''}`, color: 'var(--s4)' },
+            { v: haTotal ? num(porHa(kilosHaBase)) : '-', l: `Kg por hectárea${haTotal ? ` (${num(haTotal, 2)} ha con cosecha)` : ''}`, color: 'var(--s4)' },
             { v: haTotal ? num(porHa(envHaBase)) : '-', l: 'Envases por hectárea', color: 'var(--s2)' },
             { v: haTotal ? num(porHa(jorHaBase), 1) : '-', l: 'Jornadas por hectárea', color: 'var(--s5)' },
             { v: haTotal ? '$' + num(porHa(pagoHaBase)) : '-', l: 'Costo de cosecha por hectárea', color: 'var(--s7)' },
@@ -357,7 +359,7 @@ export default function Dashboard() {
         pagina1: [
           tendencia,
           { tipo: 'barras', titulo: 'Kilos por variedad', sub: diario ? 'Cosechado en el día' : 'Acumulado del período', unidad: 'kg', datos: pg(pVariedad, colVariedad) },
-          { tipo: 'barras', titulo: 'Kg por hectárea por variedad', sub: 'Kilos de la variedad ÷ hectáreas de la variedad', unidad: 'kg/ha', datos: pg(pHaVariedad, colVariedad) },
+          { tipo: 'barras', titulo: 'Kg por hectárea por variedad', sub: 'Kilos de la variedad ÷ hectáreas de sus cuarteles con cosecha (ponderado)', unidad: 'kg/ha', datos: pg(pHaVariedad, colVariedad) },
           { tipo: 'barras', titulo: 'Kilos por cuadrilla', sub: 'Cuadrilla o jefe que registró la entrega', unidad: 'kg', datos: pg(pCuadrilla, colCuadrilla), max: 8 },
           { tipo: 'barras', titulo: 'Kilos por cuartel y variedad', sub: 'Principales cuarteles', unidad: 'kg', datos: pg(pCuartel, colCuartel), max: 8 },
         ],
@@ -464,7 +466,7 @@ export default function Dashboard() {
         <div className="kpi kpi-total"><div className="v">${num(r.pago)}</div><div className="l">Total a pagar</div></div>
       </div>
       <div className="kpis kpis-ha" title="Kilos de cada variedad cosechada ÷ hectáreas de esa variedad (las variedades sin cosecha en el período no se consideran)">
-        <div className="kpi acento-4"><div className="v">{haTotal ? num(porHa(kilosHaBase)) : '—'}</div><div className="l">Kg por hectárea <span className="muted">({num(haTotal, 2)} ha{nombresVarHa.length ? ` de ${nombresVarHa.length > 3 ? nombresVarHa.length + ' variedades' : nombresVarHa.join(', ')}` : ''})</span></div></div>
+        <div className="kpi acento-4"><div className="v">{haTotal ? num(porHa(kilosHaBase)) : '—'}</div><div className="l">Kg por hectárea <span className="muted">({num(haTotal, 2)} ha en {cuartelesHa.length} cuartel{cuartelesHa.length === 1 ? '' : 'es'} con cosecha · ponderado)</span></div></div>
         <div className="kpi acento-2"><div className="v">{haTotal ? num(porHa(envHaBase)) : '—'}</div><div className="l">Envases por hectárea</div></div>
         <div className="kpi acento-5"><div className="v">{haTotal ? num(porHa(jorHaBase), 1) : '—'}</div><div className="l">Jornadas por hectárea</div></div>
         <div className="kpi acento-7"><div className="v">{haTotal ? `$${num(porHa(pagoHaBase))}` : '—'}</div><div className="l">Costo de cosecha por hectárea</div></div>
@@ -506,7 +508,7 @@ export default function Dashboard() {
           <BarrasH datos={pVariedad} unidad="kg" colores={colVariedad} />
         </TarjetaGrafico>
 
-        <TarjetaGrafico color="var(--s4)" titulo="Kg por hectárea por cuartel" sub={`Kilos ÷ superficie de cada cuartel · ${diario ? 'en el día' : 'acumulado de la temporada'}`}
+        <TarjetaGrafico color="var(--s4)" titulo="Kg por hectárea por cuartel" sub={`Kilos ÷ superficie de cada cuartel con cosecha · ${diario ? 'en el día' : 'acumulado de la temporada'}`}
           tabla={<TablaPuntos datos={pHaCuartel} cab="Cuartel" unidad="Kg/ha" />}>
           <div className="no-print" style={{ marginBottom: '.4rem' }}>
             <select value={varHa} onChange={(e) => setVarHa(e.target.value)} aria-label="Variedad del gráfico">
@@ -521,9 +523,10 @@ export default function Dashboard() {
             </div>
           )}
           {!cuartelesF.length && <div className="muted" style={{ fontSize: '.82rem' }}>Carga la superficie (ha) de cada cuartel en Huertos y maestros.</div>}
+          {cuartelesF.length > 0 && !cuartelesHa.length && <div className="muted" style={{ fontSize: '.82rem' }}>Sin cosecha en cuarteles con superficie cargada.</div>}
         </TarjetaGrafico>
 
-        <TarjetaGrafico color="var(--s2)" titulo="Kg por hectárea por variedad" sub={`Kilos de la variedad ÷ superficie de todos sus cuarteles${diario ? ' cosechados en el día' : ''}`}
+        <TarjetaGrafico color="var(--s2)" titulo="Kg por hectárea por variedad" sub={`Kilos de la variedad ÷ superficie de sus cuarteles con cosecha${diario ? ' en el día' : ''} (ponderado por superficie)`}
           tabla={<TablaPuntos datos={pHaVariedad} cab="Variedad" unidad="Kg/ha" />}>
           <BarrasH datos={pHaVariedad} unidad="kg/ha" colores={colVariedad} />
         </TarjetaGrafico>

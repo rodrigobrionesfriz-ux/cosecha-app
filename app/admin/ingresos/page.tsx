@@ -10,6 +10,7 @@ import { celularVisible, excelIngresos, fechaCorta, Ficha, pdfIngresos } from '@
 import CapturaQR from '@/components/CapturaQR';
 import AsignarCredencial from '@/components/AsignarCredencial';
 import ImportarIngresos from '@/components/ImportarIngresos';
+import CambioContratista from '@/components/CambioContratista';
 
 const PARENTESCOS = ['Madre', 'Padre', 'Cónyuge', 'Pareja', 'Hijo(a)', 'Hermano(a)', 'Abuelo(a)', 'Tío(a)', 'Amigo(a)', 'Otro'];
 const PROPIO = 'propio';
@@ -98,6 +99,9 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
   const [guardado, setGuardado] = useState<string | null>(inicial?.trabajador_id ?? null); // trabajador_id
   const [cambios, setCambios] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const { perfil } = useAuth();
+  // Cambio de contratista de un trabajador existente: se pregunta desde cuándo rige (solo admin puede corregir días anteriores)
+  const [cambioC, setCambioC] = useState<{ t: any; nuevo: string | null; resolver: (ok: boolean) => void } | null>(null);
   const set = (k: keyof Form, v: any) => {
     setF((x) => ({ ...x, [k]: v })); setCambios(true);
     if (k === 'contratista' && !inicial) { try { localStorage.setItem(CLAVE_CONTR, v); } catch { /* sin almacenamiento */ } }
@@ -195,6 +199,16 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
     if (!rutOk) return falla('RUT inválido.');
     if (!f.nombres.trim() || !f.apellido_paterno.trim()) return falla('Faltan nombres o apellido paterno.');
     if (f.celular8 && !celOk) return falla('El celular de contacto debe tener 8 dígitos, o déjalo vacío.');
+    const nuevoC = f.contratista === PROPIO ? null : f.contratista;
+    const rutN = f.extranjero ? f.rut.trim().toUpperCase() : normalizarRut(f.rut);
+    if (perfil?.rol === 'admin') {
+      const [t] = await cargarTabla<any>('trabajadores', 'id,nombres,apellido_paterno,contratista_id', (q) => q.eq('rut', rutN));
+      if (t && (t.contratista_id ?? null) !== nuevoC) {
+        const ok = await new Promise<boolean>((resolver) => setCambioC({ t, nuevo: nuevoC, resolver }));
+        setCambioC(null);
+        if (!ok) { setMsg({ t: 'info', m: 'No se guardó: cancelaste el cambio de contratista.' }); return null; }
+      }
+    }
     setOcupado(true);
     const { data, error } = await supabase.rpc('registrar_ingreso', {
       p: {
@@ -344,6 +358,11 @@ function Formulario({ inicial, rutInicial, contratistas, onNuevo }: { inicial: F
           t={{ id: guardado, rut: f.extranjero ? f.rut.trim().toUpperCase() : normalizarRut(f.rut), extranjero: f.extranjero,
                nombre: `${f.nombres} ${f.apellido_paterno}`.trim(), contratista_id: f.contratista === PROPIO ? null : f.contratista || null }}
           onCerrar={() => setCredAbierta(false)} onAsignada={(c) => setCredCodigo(c || null)} />
+      )}
+      {cambioC && (
+        <CambioContratista trabajador={cambioC.t.id} nombre={`${cambioC.t.nombres} ${cambioC.t.apellido_paterno ?? ''}`.trim()}
+          anterior={cambioC.t.contratista_id ?? null} nuevo={cambioC.nuevo} contratistas={contratistas}
+          onCerrar={() => cambioC.resolver(false)} onListo={() => cambioC.resolver(true)} />
       )}
     </form>
   );

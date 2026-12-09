@@ -159,7 +159,7 @@ export default function CambioContratista({ trabajador, nombre, anterior, nuevo,
 
         {error && <div className="alerta error">{error}</div>}
         <div className="acciones">
-          <button className="primario" onClick={confirmar} disabled={guardando || dias === null}>{guardando ? 'Guardando…' : 'Confirmar cambio'}</button>
+          <button type="button" className="primario" onClick={confirmar} disabled={guardando || dias === null}>{guardando ? 'Guardando…' : 'Confirmar cambio'}</button>
           <button type="button" onClick={onCerrar}>Cancelar</button>
         </div>
       </div>
