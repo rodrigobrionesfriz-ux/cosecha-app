@@ -5,20 +5,30 @@ import VerProformas from '@/components/VerProformas';
 import KilosPorEnvase from '@/components/KilosPorEnvase';
 import { useAuth } from '@/lib/auth';
 import { cargarTabla, useTabla } from '@/lib/datos';
-import { armarInforme, calcularAjustes, detalleOrdenado, excelContratista, excelInforme, OrdenDetalle, pdfInforme, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
+import { armarInforme, calcularAjustes, detalleOrdenado, excelContratista, excelInforme, OrdenDetalle, pdfInforme, periodoTxt, textoPacking, TITULO, trabajadoresOrdenados } from '@/lib/informeDiario';
 import { cargarEntregas, Fila } from '@/lib/reportes';
 import { supabase } from '@/lib/supabase';
 import { fechaCL, formatearRut, hoyISO, num } from '@/lib/util';
 
 const pesos = (n: number) => '$' + num(n);
 const kg = (n: number) => num(n, 1);
+/** suma días a una fecha ISO (yyyy-mm-dd) sin problemas de zona horaria */
+const sumarDias = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const NOTA_RANGO = 'Kilos ajustados a packing en los días que tienen kilos por envase registrados; el resto, kilos estimados.';
 
 export default function InformeDiario() {
   const { perfil } = useAuth();
   const esAdmin = perfil?.rol === 'admin';
   const huertos = useTabla<any>('huertos', 'id,nombre', 'nombre');
   const contratistas = useTabla<any>('contratistas', 'id,nombre,rut', 'nombre');
-  const [fecha, setFecha] = useState(hoyISO());
+  const [desde, setDesde] = useState(hoyISO());
+  const [hasta, setHasta] = useState(hoyISO());
+  const rango = desde !== hasta;
+  /** mantiene desde ≤ hasta al cambiar cualquiera de las dos */
+  const cambiarDesde = (v: string) => { if (!v) return; setDesde(v); if (v > hasta) setHasta(v); };
+  const cambiarHasta = (v: string) => { if (!v) return; setHasta(v); if (v < desde) setDesde(v); };
+  const atajo = (d: string, h: string) => { setDesde(d); setHasta(h); };
+  const hoy = hoyISO();
   const [huertoId, setHuertoId] = useState('');
   const [contratista, setContratista] = useState('');
   const [orden, setOrden] = useState<OrdenDetalle>(() => { try { return (localStorage.getItem('informe.orden') as OrdenDetalle) || 'hora'; } catch { return 'hora'; } });
@@ -36,11 +46,11 @@ export default function InformeDiario() {
   async function cargar() {
     setCargando(true); setError(''); setAviso('');
     try {
-      setFilas(await cargarEntregas(fecha, fecha, huertoId || undefined));
+      setFilas(await cargarEntregas(desde, hasta, huertoId || undefined));
     } catch (e: any) { setError(e.message); }
     setCargando(false);
   }
-  useEffect(() => { cargar(); }, [fecha, huertoId]); // eslint-disable-line
+  useEffect(() => { cargar(); }, [desde, hasta, huertoId]); // eslint-disable-line
 
   // los kilos ya vienen ajustados a packing desde la base (kilos por envase por día y variedad): sin factor por huerto
   const ajustes = useMemo(() => calcularAjustes(filas, {}), [filas]);
@@ -51,10 +61,10 @@ export default function InformeDiario() {
     return [...m.entries()].sort((a, b) => (a[0] === 'propio' ? -1 : b[0] === 'propio' ? 1 : a[1].localeCompare(b[1])));
   }, [filas]);
   const inf = useMemo(() => armarInforme(filas, {
-    empresa: perfil?.empresa?.nombre || '', empresaRut: perfil?.empresa?.rut || '', fecha,
+    empresa: perfil?.empresa?.nombre || '', empresaRut: perfil?.empresa?.rut || '', fecha: desde, hasta,
     huerto: huertoId ? (huertos.filas.find((h) => h.id === huertoId)?.nombre || '') : 'Todos',
-    ajustes, rutContratista, contratista: contratista || undefined, notaKilos: notaKilos || undefined,
-  }), [filas, perfil, fecha, huertoId, huertos.filas, ajustes, rutContratista, contratista, notaKilos]);
+    ajustes, rutContratista, contratista: contratista || undefined, notaKilos: rango ? NOTA_RANGO : (notaKilos || undefined),
+  }), [filas, perfil, desde, hasta, rango, huertoId, huertos.filas, ajustes, rutContratista, contratista, notaKilos]);
 
   const hayDatos = inf.grupos.length > 0;
 
@@ -64,7 +74,7 @@ export default function InformeDiario() {
         <h1>{TITULO}</h1>
         <div className="acciones">
           <button onClick={() => (inf.grupos.length === 1 ? excelContratista(inf, inf.grupos[0]) : setRepContr(true))} disabled={!hayDatos}
-            title="Excel para enviar a cada contratista: rendimientos por trabajador y detalle de cosecha, sin valores a pagar">📤 Reporte a contratistas</button>
+            title="Excel para enviar a cada contratista con el período elegido: rendimientos por trabajador y detalle de cosecha, sin valores a pagar">📤 Reporte a contratistas</button>
           <button onClick={() => setProformas(true)} disabled={!esAdmin} title={esAdmin ? '' : 'Solo administradores'}>🧾 Generar proformas</button>
           <button onClick={() => setVerProformas(true)}>📂 Ver proformas</button>
           <button onClick={() => excelInforme(inf, orden)} disabled={!hayDatos}>⬇ Excel</button>
@@ -73,7 +83,17 @@ export default function InformeDiario() {
       </div>
 
       <div className="tarjeta fila">
-        <div className="campo"><label>Fecha</label><input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></div>
+        <div className="campo"><label>Desde</label><input type="date" value={desde} max={hoy} onChange={(e) => cambiarDesde(e.target.value)} /></div>
+        <div className="campo"><label>Hasta</label><input type="date" value={hasta} max={hoy} onChange={(e) => cambiarHasta(e.target.value)} /></div>
+        <div className="campo" style={{ flex: '0 0 auto' }}>
+          <label>Período rápido</label>
+          <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+            <button className="chico" onClick={() => atajo(hoy, hoy)}>Hoy</button>
+            <button className="chico" onClick={() => atajo(sumarDias(hoy, -1), sumarDias(hoy, -1))}>Ayer</button>
+            <button className="chico" onClick={() => atajo(sumarDias(hoy, -6), hoy)}>Últimos 7 días</button>
+            <button className="chico" onClick={() => atajo(hoy.slice(0, 8) + '01', hoy)}>Este mes</button>
+          </div>
+        </div>
         <div className="campo">
           <label>Huerto</label>
           <select value={huertoId} onChange={(e) => setHuertoId(e.target.value)}>
@@ -101,9 +121,11 @@ export default function InformeDiario() {
       {error && <div className="alerta error">{error}</div>}
       {aviso && <div className="alerta ok">{aviso}</div>}
 
-      <KilosPorEnvase fecha={fecha} puedeEditar={perfil?.rol === 'admin' || perfil?.rol === 'administrativo'} onGuardado={cargar} onNota={setNotaKilos} />
+      {rango
+        ? <div className="alerta aviso" style={{ fontSize: '.88rem' }}>Período de {periodoTxt(inf)}. Los kilos por envase (packing) se ajustan día a día: para editarlos elige un solo día (Desde = Hasta). Los días ya ajustados se reflejan en este informe.</div>
+        : <KilosPorEnvase fecha={desde} puedeEditar={perfil?.rol === 'admin' || perfil?.rol === 'administrativo'} onGuardado={cargar} onNota={setNotaKilos} />}
 
-      {!cargando && !hayDatos && <div className="tarjeta muted">No hay entregas válidas para {fechaCL(fecha)}{contratista ? ' con ese contratista' : ''}.</div>}
+      {!cargando && !hayDatos && <div className="tarjeta muted">No hay entregas válidas {rango ? 'entre el ' + fechaCL(desde) + ' y el ' + fechaCL(hasta) : 'para el ' + fechaCL(desde)}{contratista ? ' con ese contratista' : ''}.</div>}
 
       {hayDatos && (
         <div className="informe-hoja">
@@ -114,7 +136,7 @@ export default function InformeDiario() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <div className="informe-titulo">{TITULO}</div>
-              <div className="informe-sub">{fechaCL(fecha)} · Huerto: {inf.huerto}</div>
+              <div className="informe-sub">{rango ? 'Período ' : ''}{periodoTxt(inf)} · Huerto: {inf.huerto}</div>
             </div>
           </div>
           <p className="muted" style={{ fontSize: '.85rem', margin: '.2rem 0 1rem' }}>{textoPacking(inf)}</p>
@@ -171,12 +193,12 @@ export default function InformeDiario() {
               {abierto[g.clave] && (
                 <div className="tabla-wrap" style={{ maxHeight: 480, overflowY: 'auto' }}>
                   <table>
-                    <thead><tr><th>Hora</th><th>Trabajador</th><th>Jefe de cuadrilla</th><th>Cuartel</th><th>Variedad</th><th className="n">Cant.</th><th className="n">Kilos</th><th className="n">Pago trab.</th><th className="n">Pago contr.</th><th className="n">Total</th></tr></thead>
+                    <thead><tr>{rango && <th>Fecha</th>}<th>Hora</th><th>Trabajador</th><th>Jefe de cuadrilla</th><th>Cuartel</th><th>Variedad</th><th className="n">Cant.</th><th className="n">Kilos</th><th className="n">Pago trab.</th><th className="n">Pago contr.</th><th className="n">Total</th></tr></thead>
                     <tbody>
                       {detalleOrdenado(g, orden).map((x, i) => { const e = x as any; return e.subtotal ? (
-                        <tr key={'s' + i} className="fila-total"><td></td><td><b>Subtotal {e.trabajador}</b> <span className="muted">· {formatearRut(e.rut)} · {e.entregas} entrega(s)</span></td><td></td><td></td><td></td><td className="n"><b>{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</b></td><td className="n"><b>{kg(e.kilos)}</b></td><td className="n"><b>{pesos(e.pagoTrab)}</b></td><td className="n"><b>{pesos(e.pagoContr)}</b></td><td className="n"><b>{pesos(e.total)}</b></td></tr>
+                        <tr key={'s' + i} className="fila-total">{rango && <td></td>}<td></td><td><b>Subtotal {e.trabajador}</b> <span className="muted">· {formatearRut(e.rut)} · {e.entregas} entrega(s)</span></td><td></td><td></td><td></td><td className="n"><b>{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</b></td><td className="n"><b>{kg(e.kilos)}</b></td><td className="n"><b>{pesos(e.pagoTrab)}</b></td><td className="n"><b>{pesos(e.pagoContr)}</b></td><td className="n"><b>{pesos(e.total)}</b></td></tr>
                       ) : (
-                        <tr key={e.id}><td>{e.hora}</td><td>{e.trabajador}</td><td>{e.jefe}</td><td>{e.cuartel}</td><td>{e.variedad}</td><td className="n">{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</td><td className="n">{kg(e.kilos)}</td><td className="n">{pesos(e.pagoTrab)}</td><td className="n">{pesos(e.pagoContr)}</td><td className="n">{pesos(e.total)}</td></tr>
+                        <tr key={e.id}>{rango && <td>{fechaCL(e.fecha)}</td>}<td>{e.hora}</td><td>{e.trabajador}</td><td>{e.jefe}</td><td>{e.cuartel}</td><td>{e.variedad}</td><td className="n">{num(e.cantidad, e.cantidad % 1 ? 1 : 0)}</td><td className="n">{kg(e.kilos)}</td><td className="n">{pesos(e.pagoTrab)}</td><td className="n">{pesos(e.pagoContr)}</td><td className="n">{pesos(e.total)}</td></tr>
                       ); })}
                     </tbody>
                   </table>
@@ -190,10 +212,10 @@ export default function InformeDiario() {
         <div className="modal-fondo" onClick={() => setRepContr(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="encabezado" style={{ marginBottom: '.5rem' }}>
-              <h3 style={{ margin: 0 }}>Reporte a contratistas · {fechaCL(fecha)}</h3>
+              <h3 style={{ margin: 0 }}>Reporte a contratistas · {periodoTxt(inf)}</h3>
               <button className="chico" onClick={() => setRepContr(false)}>✕</button>
             </div>
-            <p className="muted" style={{ marginTop: 0 }}>Un Excel por contratista con dos hojas: rendimientos por trabajador y detalle de cosecha. No incluye valores a pagar. Usa los mismos filtros del informe.</p>
+            <p className="muted" style={{ marginTop: 0 }}>Un Excel por contratista con rendimientos por trabajador{rango ? ', resumen por día' : ''} y detalle de cosecha{rango ? ' de todo el período' : ''}. No incluye valores a pagar. Usa los mismos filtros del informe (fechas, huerto y contratista).</p>
             <table>
               <thead><tr><th>Contratista</th><th className="n">Trab.</th><th className="n">Envases</th><th className="n">Kilos</th><th></th></tr></thead>
               <tbody>

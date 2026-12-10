@@ -112,7 +112,7 @@ export default function EmpresaPage() {
       <form onSubmit={guardar}>
         <section className="tarjeta">
           <h3 style={{ marginTop: 0 }}>Datos de la empresa</h3>
-          <p className="muted" style={{ marginTop: 0, fontSize: '.88rem' }}>Aparecen en el menú, el Informe cosecha diaria, las proformas y las planillas de ingreso de personal.</p>
+          <p className="muted" style={{ marginTop: 0, fontSize: '.88rem' }}>Aparecen en el menú, el Informe de Cosecha, las proformas y las planillas de ingreso de personal.</p>
           <div className="fila">{GENERALES.map(campo)}</div>
 
           <div className="logo-empresa">

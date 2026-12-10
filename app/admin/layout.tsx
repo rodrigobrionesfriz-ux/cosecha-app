@@ -7,7 +7,7 @@ type Item = { href: string; t: string; i: string; grupo?: 'config' };
 const MENU: Item[] = [
   { href: '/admin/', t: 'Dashboard', i: '📊' },
   { href: '/admin/reportes/', t: 'Reportes y pagos', i: '💵' },
-  { href: '/admin/informe-diario/', t: 'Informe cosecha diaria', i: '🧾' },
+  { href: '/admin/informe-diario/', t: 'Informe de Cosecha', i: '🧾' },
   { href: '/admin/registros/', t: 'Registros de cosecha', i: '📋' },
   { href: '/admin/acopio/', t: 'Acopio y bins', i: '🧺' },
   { href: '/admin/trabajadores/', t: 'Trabajadores', i: '👷' },
