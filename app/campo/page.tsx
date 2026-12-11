@@ -140,6 +140,7 @@ export default function Campo() {
 
   return (
     <div className="campo-app">
+      <div className="campo-cabecera">
       <div className={`campo-top ${prot.nivel !== 'ok' && perfil.rol === 'admin' ? 'pend-' + prot.nivel : ''}`}>
         <div>
           <div className="t">{huerto ? `${huerto.nombre} · ${cuartel?.nombre ?? 'sin cuartel'}` : 'QSecha'}</div>
@@ -160,6 +161,16 @@ export default function Campo() {
             if (confirm(aviso)) salir();
           }}>Salir</button>}
         </div>
+      </div>
+
+      <div className="campo-nav">
+        {NAV.map((n) => (
+          <button key={n.k} className={tab === n.k ? 'activo' : ''} onClick={() => setTab(n.k)}>
+            <span className="i">{n.i}</span>
+            <span>{n.t}{n.k === 'sync' && pendientes > 0 && <span className="dot">{pendientes}</span>}</span>
+          </button>
+        ))}
+      </div>
       </div>
 
       <div className="campo-body">
@@ -203,14 +214,6 @@ export default function Campo() {
         {tab === 'sync' && <ProteccionAdmin esAdmin={perfil.rol === 'admin'} almacen={prot.almacen} pendientes={pendientes + deOtros} empresaId={perfil.empresa_id} nombre={op?.nombre || perfil.nombre} />}
       </div>
 
-      <div className="campo-nav">
-        {NAV.map((n) => (
-          <button key={n.k} className={tab === n.k ? 'activo' : ''} onClick={() => setTab(n.k)}>
-            <span className="i">{n.i}</span>
-            <span>{n.t}{n.k === 'sync' && pendientes > 0 && <span className="dot">{pendientes}</span>}</span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

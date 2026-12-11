@@ -106,6 +106,7 @@ export default function Acopio() {
 
   return (
     <div className="campo-app">
+      <div className="campo-cabecera">
       <div className={`campo-top ${prot.nivel !== 'ok' && perfil.rol === 'admin' ? 'pend-' + prot.nivel : ''}`}>
         <div>
           <div className="t">Acopio</div>
@@ -117,6 +118,16 @@ export default function Acopio() {
             <button type="button" onClick={() => { if (op && confirm(`¿Cerrar la sesión de ${op.nombre}? Lo registrado queda guardado.`)) { fijarOperador(null); setOp(null); } }}>Salir ({op?.nombre?.split(' ')[0] ?? 'operador'})</button>
           ) : <button type="button" onClick={() => { if (confirm(pendientes ? `Tienes ${pendientes} registro(s) sin subir. Quedan en el teléfono. ¿Cerrar sesión?` : '¿Cerrar sesión?')) salir(); }}>Salir</button>}
         </div>
+      </div>
+
+      <div className="campo-nav">
+        {NAV.map((n) => (
+          <button key={n.k} className={tab === n.k ? 'activo' : ''} onClick={() => setTab(n.k)}>
+            <span className="i">{n.i}</span>
+            <span>{n.t}{n.k === 'sync' && pendientes > 0 && <span className="dot">{pendientes}</span>}</span>
+          </button>
+        ))}
+      </div>
       </div>
 
       <div className="campo-body">
@@ -150,14 +161,6 @@ export default function Acopio() {
         {tab === 'sync' && <ProteccionAdmin esAdmin={perfil.rol === 'admin'} almacen={prot.almacen} pendientes={pendientes} empresaId={perfil.empresa_id} nombre={op?.nombre || perfil.nombre} />}
       </div>
 
-      <div className="campo-nav">
-        {NAV.map((n) => (
-          <button key={n.k} className={tab === n.k ? 'activo' : ''} onClick={() => setTab(n.k)}>
-            <span className="i">{n.i}</span>
-            <span>{n.t}{n.k === 'sync' && pendientes > 0 && <span className="dot">{pendientes}</span>}</span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
