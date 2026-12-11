@@ -122,30 +122,51 @@ export async function pdfGerencia(d: DatosGerencia) {
     doc.setFont('helvetica', 'italic'); doc.setFontSize(8); color(GRIS);
     doc.text('Sin datos en el período', a.x + a.w / 2, a.y + a.h / 2, { align: 'center' });
   }
-  function ejeY(a: { x: number; y: number; w: number; h: number }, max: number, izq: number) {
+  function ejeY(a: { x: number; y: number; w: number; h: number }, max: number, izq: number, fmt: (v: number) => string = corto) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); color(GRIS);
     doc.setDrawColor(232, 228, 216); doc.setLineWidth(0.15);
     for (let i = 0; i <= 4; i++) {
       const yy = a.y + a.h - (a.h * i) / 4;
       doc.line(a.x + izq, yy, a.x + a.w, yy);
-      doc.text(corto((max * i) / 4), a.x + izq - 1.2, yy + 1, { align: 'right' });
+      doc.text(fmt((max * i) / 4), a.x + izq - 1.2, yy + 1, { align: 'right' });
     }
   }
+  /**
+   * Columnas con las mismas proporciones que el dashboard de escritorio: la columna más alta ocupa todo el alto,
+   * cada columna llena su espacio (2 px de separación, máximo 64 px ≈ 17 mm de ancho) y la etiqueta muestra el valor
+   * completo con separador de miles y sin decimales.
+   */
   function columnas(a: { x: number; y: number; w: number; h: number }, g: Extract<Grafico, { tipo: 'columnas' }>) {
     if (!g.datos.length) return sinDatos(a);
-    const izq = 11, abajo = 5, area = { x: a.x, y: a.y + 2, w: a.w, h: a.h - abajo - 2 };
-    const max = techo(Math.max(...g.datos.map((p) => p.valor)));
-    ejeY(area, max, izq);
-    const n = g.datos.length, paso = (area.w - izq) / n, bw = Math.min(paso * 0.72, 14);
-    const cada = Math.ceil(n / Math.floor((area.w - izq) / 9)); // etiquetas del eje x sin chocar
+    const entero = (v: number) => num(Math.round(v), 0);
+    const max = Math.max(...g.datos.map((p) => p.valor), 1);
+    const n = g.datos.length;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3);
+    const izq = Math.max(9, doc.getTextWidth(entero(max)) + 2.5), abajo = 5;
+    const paso = (a.w - izq) / n, sep = 0.55, bw = Math.max(Math.min(paso - sep, 17), 0.4);
+    // etiqueta de valor: horizontal si cabe en el espacio de la columna; si no, vertical sobre la barra
+    doc.setFont('helvetica', 'bold');
+    let fs = 6.6; doc.setFontSize(fs);
+    const ancho = () => doc.getTextWidth(entero(max));
+    if (ancho() > paso - 0.3) { fs = 5.4; doc.setFontSize(fs); }
+    const vertical = ancho() > paso - 0.3;
+    const arriba = vertical ? ancho() + 1.8 : 4.5;
+    const area = { x: a.x, y: a.y + arriba, w: a.w, h: a.h - abajo - arriba };
+    ejeY(area, max, izq, entero);
+    const cada = Math.max(1, Math.ceil(n / 12)); // igual que el escritorio: máximo ~12 etiquetas en el eje
     const [r, gg, b] = rgb(g.color);
     g.datos.forEach((p, i) => {
-      const h = (p.valor / max) * area.h, x = area.x + izq + i * paso + (paso - bw) / 2;
+      const h = Math.max((p.valor / max) * area.h, p.valor > 0 ? 0.5 : 0), x = area.x + izq + i * paso + (paso - bw) / 2;
       doc.setFillColor(r, gg, b);
       if (h > 0) doc.rect(x, area.y + area.h - h, bw, h, 'F');
-      doc.setFontSize(6.2); color(GRIS);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.2); color(GRIS);
       if (i % cada === 0) doc.text(p.etiqueta, x + bw / 2, area.y + area.h + 3.6, { align: 'center' });
-      if (n <= 16 && p.valor > 0) { color(TINTA); doc.text(corto(p.valor), x + bw / 2, area.y + area.h - h - 0.9, { align: 'center' }); }
+      if (p.valor > 0) {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); color(TINTA);
+        const t = entero(p.valor), top = area.y + area.h - h - 1;
+        if (vertical) doc.text(t, x + bw / 2 + fs * 0.12, top, { angle: 90 });
+        else doc.text(t, x + bw / 2, top, { align: 'center' });
+      }
     });
   }
   function barras(a: { x: number; y: number; w: number; h: number }, g: Extract<Grafico, { tipo: 'barras' }>) {
