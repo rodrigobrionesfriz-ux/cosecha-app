@@ -24,6 +24,8 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
   const [totalHoy, setTotalHoy] = useState({ envases: 0, trabajadores: 0 });
   const [manual, setManual] = useState('');
   const [cant, setCant] = useState(1);
+  /** Envases con QR leídos para la credencial actual (modo credencial + QR del envase) */
+  const [leidosCred, setLeidosCred] = useState(0);
   const posRef = useRef<{ lat: number; lng: number } | null>(null);
   const [bin, setBin] = useState<BinAbierto | null>(null);
   const [revisar, setRevisar] = useState(false);
@@ -31,6 +33,9 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
   const [binEnv, setBinEnv] = useState(0);
   const usaBins = !!cfg.usa_bins;
   const maxBin = Number(cfg.max_envases_bin || 0);
+  const modoQR = cfg.modo_captura === 'credencial_caja';
+  /** Tope de envases con QR por cada lectura de credencial (configurable en Reglas y tarifas) */
+  const maxQR = Math.max(1, Math.min(Number(cfg.max_cajas_por_lectura) || 1, 50));
 
   async function refrescarBin() {
     const b = await leerBinAbierto();
@@ -93,7 +98,9 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
     beep(true); vibrar(60);
     setMsg({ t: 'ok', titulo: nombreTrabajador(t), detalle: `Lleva ${num(tot.envases)} ${plural(envase?.nombre)} hoy` });
     setCant(1);
-    setPaso(cfg.modo_captura === 'credencial_caja' ? 'caja' : 'cantidad');
+    setLeidosCred(0);
+    if (modoQR) setMsg({ t: 'ok', titulo: nombreTrabajador(t), detalle: `Lleva ${num(tot.envases)} hoy · ahora escanea el QR del ${(envase?.nombre || 'envase').toLowerCase()} (hasta ${maxQR})` });
+    setPaso(modoQR ? 'caja' : 'cantidad');
   }
 
   async function onScan(texto: string): Promise<boolean | void> {
@@ -113,19 +120,19 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
     }
     if (paso === 'credencial' || paso === 'confirmar') {
       if (tipo === 'W') return leerCredencial(codigo);
-      if (tipo === 'B') return error('Primero la credencial', 'Lee la credencial del trabajador antes de la caja.');
+      if (tipo === 'B') return error('Primero la credencial', `Lee la credencial del trabajador antes del ${(envase?.nombre || 'envase').toLowerCase()}.`);
       error('Código no reconocido', codigo.slice(0, 40));
       return false; // seguir con la cámara encendida
     }
     if (paso === 'caja') {
       if (tipo === 'W') return leerCredencial(codigo); // cambio de trabajador
-      if (tipo !== 'B') { error('No es una etiqueta de caja', codigo.slice(0, 40)); return false; }
+      if (tipo !== 'B') { error(`No es un QR de ${(envase?.nombre || 'envase').toLowerCase()}`, codigo.slice(0, 40)); return false; }
       // caja ya leída (en este teléfono o en el servidor) dentro de la ventana de bloqueo
       const limite = Date.now() - cfg.horas_bloqueo_caja * 3600 * 1000;
       const local = (await db.entregas.where('codigo_caja').equals(codigo).toArray()).filter(vigente);
       const usada = local.some((e) => new Date(e.leido_en).getTime() > limite) ||
         m.cajas_servidor.some((c) => c.codigo_caja === codigo && new Date(c.leido_en).getTime() > limite);
-      if (usada) return error('Caja ya registrada', `${codigo} se leyó en las últimas ${cfg.horas_bloqueo_caja} h.`);
+      if (usada) { error(`${envase?.nombre || 'Envase'} ya registrado`, `${codigo} se leyó en las últimas ${cfg.horas_bloqueo_caja} h.`); return false; }
       await guardar(1, codigo);
     }
   }
@@ -227,6 +234,17 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
     refrescarTotales();
     onCambio();
     if (cfg.modo_captura === 'credencial_cantidad') { setPaso('credencial'); setActual(null); }
+    if (modoQR && codigoCaja) {
+      const n = leidosCred + 1;
+      setLeidosCred(n);
+      if (n >= maxQR) {
+        // tope alcanzado: vuelve a pedir credencial
+        setPaso('credencial'); setActual(null);
+        setMsg({ t: 'ok', titulo: `✔ ${nombre}`, detalle: `${n} ${plural(envase?.nombre)} · Total hoy: ${num(tot.envases)}. Siguiente credencial.` });
+      } else {
+        setMsg({ t: 'ok', titulo: `✔ ${nombre}`, detalle: `${n} de ${maxQR} · Total hoy: ${num(tot.envases)}. Otro ${(envase?.nombre || 'envase').toLowerCase()} o termina.` });
+      }
+    }
     if (usaBins && bin) {
       const n = await envasesEnBin(bin.id);
       setBinEnv(n);
@@ -251,7 +269,7 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
     refrescarTotales(); onCambio();
   }
 
-  function cancelar() { setPaso('credencial'); setActual(null); setMsg(null); }
+  function cancelar() { setPaso('credencial'); setActual(null); setMsg(null); setLeidosCred(0); }
 
   if (faltaAdmin.length && !falta.length) {
     return (
@@ -363,14 +381,14 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
       {/* La cámara se enciende solo al tocar Capturar y se apaga al leer */}
       {(!usaBins || (bin && bin.cuartel_id === dia.cuartel_id && !revisar && !(maxBin > 0 && binEnv >= maxBin))) && (paso === 'credencial' || paso === 'caja') && (
         <CapturaQR key={paso + (actual?.codigo ?? '')}
-          etiqueta={paso === 'caja' ? 'Capturar caja' : 'Capturar credencial'}
+          etiqueta={paso === 'caja' ? `Capturar QR ${(envase?.nombre || 'envase').toLowerCase()}${maxQR > 1 ? ` (${leidosCred + 1} de ${maxQR})` : ''}` : 'Capturar credencial'}
           onScan={onScan} />
       )}
 
       <p className="muted" style={{ textAlign: 'center', margin: '.5rem 0' }}>
         {paso === 'credencial' && !msg && (!usaBins || bin) && 'Toca Capturar y apunta a la credencial (o al carnet) del trabajador'}
         {usaBins && !bin && 'Toca Capturar y apunta a la tarja (QR) pegada en el bin'}
-        {paso === 'caja' && actual && `Cajas de ${nombreTrabajador(actual.trabajador)} · una credencial distinta cambia de trabajador`}
+        {paso === 'caja' && actual && `${plural(envase?.nombre).replace(/^./, (c) => c.toUpperCase())} de ${nombreTrabajador(actual.trabajador)}: ${leidosCred} de ${maxQR} · una credencial distinta cambia de trabajador`}
       </p>
 
       {msg && (!usaBins || bin) && (
@@ -405,7 +423,7 @@ export default function Registro({ m, dia, cfg, perfil, setDia, onCambio, irA }:
         </div>
       )}
 
-      {paso === 'caja' && <button className="grande" onClick={cancelar} style={{ marginTop: '.4rem' }}>Terminar con este trabajador</button>}
+      {paso === 'caja' && <button className="grande" onClick={() => { setPaso('credencial'); setActual(null); setLeidosCred(0); }} style={{ marginTop: '.4rem' }}>{leidosCred ? 'Terminar con este trabajador' : 'Cancelar'}</button>}
 
       {paso === 'credencial' && (
         <details style={{ marginTop: '1rem' }}>

@@ -82,7 +82,7 @@ export default function DiaTab({ m, dia, setDia, listo }: { m: Maestros; dia: Di
         </p>
       )}
       <p className="muted">
-        Modo: <b>{cfg.modo_captura === 'credencial_caja' ? 'credencial + QR de cada caja' : 'credencial + cantidad'}</b>.
+        Modo: <b>{cfg.modo_captura === 'credencial_caja' ? `credencial + QR del ${(envase?.nombre || 'envase').toLowerCase()} (hasta ${cfg.max_cajas_por_lectura || 1} por credencial)` : 'credencial + cantidad'}</b>.
         La jornada cambia a Tarde a las {(cfg.hora_inicio_tarde || '13:00').slice(0, 5)}.
       </p>
     </div>

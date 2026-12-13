@@ -104,11 +104,11 @@ export default function Config() {
               <label>Modo de registro</label>
               <select value={cfg.modo_captura} onChange={(e) => set('modo_captura', e.target.value)}>
                 <option value="credencial_cantidad">Credencial + cantidad (sin etiqueta de caja)</option>
-                <option value="credencial_caja">Credencial + QR de cada caja</option>
+                <option value="credencial_caja">Credencial + QR del envase (ej. tote)</option>
               </select>
             </div>
             <div className="campo">
-              <label>Máximo de envases por lectura</label>
+              <label>{cfg.modo_captura === 'credencial_caja' ? 'Máximo de envases QR por credencial' : 'Máximo de envases por lectura'}</label>
               <input type="number" min={1} max={50} value={cfg.max_cajas_por_lectura} onChange={(e) => set('max_cajas_por_lectura', +e.target.value)} />
             </div>
             <div className="campo">
@@ -120,6 +120,12 @@ export default function Config() {
               <input type="number" min={0} value={cfg.horas_bloqueo_caja} onChange={(e) => set('horas_bloqueo_caja', +e.target.value)} disabled={cfg.modo_captura !== 'credencial_caja'} />
             </div>
           </div>
+          {cfg.modo_captura === 'credencial_caja' && (
+            <p className="muted" style={{ marginTop: 0 }}>
+              Flujo en terreno: el jefe abre el bin con su tarja, lee la credencial del cosechero y luego escanea el QR de cada envase (etiquetas tipo B de Credenciales y etiquetas).
+              Al llegar al máximo vuelve solo a pedir la siguiente credencial. Un mismo QR de envase no se acepta de nuevo dentro de las horas de bloqueo.
+            </p>
+          )}
           <div className="fila" style={{ gap: '1.2rem' }}>
             {[
               ['exige_contratista', 'Exigir contratista'],
