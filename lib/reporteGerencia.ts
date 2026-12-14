@@ -355,7 +355,9 @@ export async function pdfGerencia(d: DatosGerencia) {
     doc.addPage(); encabezado(3);
     seccion('Kg por hectárea por cuartel'); y += 0.5;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); color(GRIS);
-    doc.text('Solo cuarteles con cosecha en el período. Kg/ha = kilos del cuartel ÷ su superficie. "vs variedad" compara con el kg/ha ponderado de su variedad.', M, y); y += 4;
+    const nota = doc.splitTextToSize('Se incluyen solo los cuarteles con cosecha en el período. Kg/ha: kilos cosechados en el cuartel divididos por sus hectáreas. '
+      + 'vs variedad: cuánto más (+) o menos (-) rindió el cuartel respecto del promedio de su variedad, calculado como los kilos totales de la variedad divididos por las hectáreas totales de sus cuarteles con cosecha.', AN) as string[];
+    doc.text(nota, M, y); y += nota.length * 3.3 + 1.5;
     const cols = [
       { t: 'Huerto', w: 30 }, { t: 'Cuartel', w: 30 }, { t: 'Variedad', w: 26 }, { t: 'Ha', w: 14, der: true },
       { t: 'Kilos', w: 20, der: true }, { t: 'Envases', w: 16, der: true }, { t: 'Kg/ha', w: 18, der: true }, { t: '', w: 30 }, { t: 'vs variedad', w: 18, der: true },
