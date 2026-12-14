@@ -1,6 +1,6 @@
 /**
  * Reporte a gerencia: KPIs y gráficos principales del dashboard, según los filtros aplicados.
- * PDF carta vertical de 2 páginas como máximo, con gráficos vectoriales dibujados con jsPDF.
+ * PDF carta vertical: 2 páginas de KPIs y gráficos, más una página con la tabla de kg/ha por cuartel, con gráficos vectoriales dibujados con jsPDF.
  */
 import { num } from '@/lib/util';
 
@@ -23,6 +23,8 @@ export type DatosGerencia = {
   pagina2: Grafico[];
   contratistas: { nombre: string; pct: string; base: number; recargo: number }[];
   acopio?: Kpi[];
+  /** Tabla de kg/ha por cuartel (solo cuarteles con cosecha en el período); va en una página propia */
+  cuarteles?: { huerto: string; cuartel: string; variedad: string; color?: string; ha: number; kilos: number; envases: number; kgHa: number; vsVariedad: number | null }[];
 };
 
 const VARS: Record<string, string> = {
@@ -346,6 +348,44 @@ export async function pdfGerencia(d: DatosGerencia) {
     d.contratistas.forEach((c, i) => fila([c.nombre, c.pct, '$' + num(c.base), '$' + num(c.recargo), '$' + num(c.base + c.recargo)], i % 2 ? 'impar' : 'par'));
     const tb = d.contratistas.reduce((s, c) => s + c.base, 0), tr = d.contratistas.reduce((s, c) => s + c.recargo, 0);
     fila(['TOTAL', '', '$' + num(tb), '$' + num(tr), '$' + num(tb + tr)], 'total');
+  }
+
+  // ================= Página 3: kg/ha por cuartel =================
+  if (d.cuarteles?.length) {
+    doc.addPage(); encabezado(3);
+    seccion('Kg por hectárea por cuartel'); y += 0.5;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); color(GRIS);
+    doc.text('Solo cuarteles con cosecha en el período. Kg/ha = kilos del cuartel ÷ su superficie. "vs variedad" compara con el kg/ha ponderado de su variedad.', M, y); y += 4;
+    const cols = [
+      { t: 'Huerto', w: 30 }, { t: 'Cuartel', w: 30 }, { t: 'Variedad', w: 26 }, { t: 'Ha', w: 14, der: true },
+      { t: 'Kilos', w: 20, der: true }, { t: 'Envases', w: 16, der: true }, { t: 'Kg/ha', w: 18, der: true }, { t: '', w: 30 }, { t: 'vs variedad', w: 18, der: true },
+    ];
+    const esc = AN / cols.reduce((s, c) => s + c.w, 0);
+    const maxKgHa = Math.max(...d.cuarteles.map((c) => c.kgHa), 1);
+    const fila = (celdas: string[], tipo: 'cab' | 'par' | 'impar' | 'total', barra?: { v: number; color?: string }) => {
+      const h = tipo === 'cab' ? 6 : 5.4;
+      if (y + h > H - 14) { doc.addPage(); encabezado(doc.getNumberOfPages()); }
+      if (tipo === 'cab') doc.setFillColor(...VERDE);
+      else if (tipo === 'total') doc.setFillColor(227, 238, 216);
+      else if (tipo === 'impar') doc.setFillColor(249, 244, 232);
+      if (tipo !== 'par') doc.rect(M, y, AN, h, 'F');
+      doc.setFont('helvetica', tipo === 'cab' || tipo === 'total' ? 'bold' : 'normal'); doc.setFontSize(7.6);
+      let x = M;
+      cols.forEach((c, i) => {
+        const w = c.w * esc;
+        if (tipo === 'cab') doc.setTextColor(255); else color(TINTA);
+        if (i === 7 && barra && barra.v > 0) { doc.setFillColor(...rgb(barra.color)); doc.rect(x + 1, y + 1.3, Math.max(((w - 2) * barra.v) / maxKgHa, 0.6), h - 2.6, 'F'); }
+        const t = celdas[i] ?? '';
+        if (t) doc.text((doc.splitTextToSize(t, w - 2.5) as string[])[0], c.der ? x + w - 1.5 : x + 1.5, y + h - 1.75, { align: c.der ? 'right' : 'left' });
+        x += w;
+      });
+      y += h;
+    };
+    const pct = (v: number | null) => (v == null ? '' : (v >= 0 ? '+' : '') + num(v, 0) + '%');
+    fila(cols.map((c) => c.t), 'cab');
+    d.cuarteles.forEach((c, i) => fila([c.huerto, c.cuartel, c.variedad, num(c.ha, 2), num(c.kilos), num(c.envases), num(c.kgHa), '', pct(c.vsVariedad)], i % 2 ? 'impar' : 'par', { v: c.kgHa, color: c.color }));
+    const ha = d.cuarteles.reduce((s, c) => s + c.ha, 0), kg = d.cuarteles.reduce((s, c) => s + c.kilos, 0), env = d.cuarteles.reduce((s, c) => s + c.envases, 0);
+    fila(['TOTAL (ponderado)', `${d.cuarteles.length} cuarteles`, '', num(ha, 2), num(kg), num(env), ha ? num(kg / ha) : '-', '', ''], 'total');
   }
 
   pie();

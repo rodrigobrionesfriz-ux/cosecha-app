@@ -370,6 +370,11 @@ export default function Dashboard() {
           { v: String(ac.pendientes), l: 'Sin recepción', color: 'var(--s7)' }, { v: String(ac.despachados), l: 'Despachados', color: 'var(--s5)' },
           { v: ac.minutos == null ? '-' : num(ac.minutos), l: 'Min. de campo a acopio', color: 'var(--s3)' },
         ] : undefined,
+        cuarteles: cuartelesHa.map((c) => {
+          const v = nomVar[c.variedad_id] || 'Sin variedad', k = kgHa(c), ref = kgHaVar[v];
+          return { huerto: huertos.filas.find((h) => h.id === c.huerto_id)?.nombre ?? '', cuartel: baseCuartel(c), variedad: v, color: colVariedad[v],
+            ha: Number(c.superficie_ha), kilos: kgCuartel.get(c.id)?.kilos ?? 0, envases: kgCuartel.get(c.id)?.envases ?? 0, kgHa: k, vsVariedad: ref ? (k / ref - 1) * 100 : null };
+        }).sort((a, b) => a.huerto.localeCompare(b.huerto, 'es') || a.cuartel.localeCompare(b.cuartel, 'es', { numeric: true }) || a.variedad.localeCompare(b.variedad, 'es')),
       };
       const { pdfGerencia } = await import('@/lib/reporteGerencia');
       await pdfGerencia(datos);
