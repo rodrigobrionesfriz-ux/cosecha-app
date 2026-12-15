@@ -9,7 +9,7 @@ y la sube a Firebase Storage, en `respaldos/AAAA-MM-DD_HHMM/`:
 | `auth_usuarios_<fecha>.sql.gz` | Usuarios de acceso (correos, equipos) para que los perfiles calcen |
 | `conteo_<fecha>.csv` | Filas por tabla, para revisar rápido |
 
-Se guardan 60 días. Las fotos de calidad del acopio (bucket `acopio-fotos` de Supabase) no van en este respaldo.
+Se guardan 60 días. Las fotos de calidad del acopio (bucket `acopio-fotos` de Supabase) y los documentos de costos (bucket `costos-documentos`) no van en este respaldo.
 
 ## Configuración (una sola vez)
 
