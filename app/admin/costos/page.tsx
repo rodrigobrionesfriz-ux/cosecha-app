@@ -76,7 +76,7 @@ export default function CostosCosecha() {
     cargar();
   }
   const acciones = (c: Costo) => (
-    <span className="acciones" style={{ flexWrap: 'nowrap' }}>
+    <span className="acciones" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
       {c.archivo_path && <button className="chico" onClick={() => verArchivo(c.archivo_path!)} title="Ver documento" aria-label="Ver documento">📎</button>}
       {esAdmin && <button className="chico" onClick={() => setForm({ costo: c })}>Editar</button>}
       {esAdmin && <button className="chico peligro" onClick={() => eliminar(c)} title="Eliminar" aria-label="Eliminar">✕</button>}
